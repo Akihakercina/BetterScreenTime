@@ -10,6 +10,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.util.Collections;
 import java.util.HashSet;
@@ -19,9 +20,6 @@ public class BlockerAccessibilityService extends AccessibilityService {
     private static final String TAG = "BlockerA11yService";
     private static final String PREFS = "blocker_prefs";
     private static final String KEY_BLOCKED = "blocked_apps";
-
-    // Debounce interval to avoid relaunching overlay repeatedly (milliseconds)
-    private static final long DEBOUNCE_MS = 20000;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private String lastPackageShown = null;
@@ -57,58 +55,111 @@ public class BlockerAccessibilityService extends AccessibilityService {
             return;
         }
 
+        // 1) Resolve package from event or from root window if needed
         CharSequence pkgCs = event.getPackageName();
-        if (pkgCs == null) return;
-        final String pkg = pkgCs.toString();
+        String pkg = (pkgCs != null) ? pkgCs.toString() : null;
 
-        // Ignore events from our own package (overlay or BlockList)
+        // Normalize and check for system UI / launcher indicators
+        if (pkg != null) pkg = pkg.trim();
+        boolean looksLikeSystem = (pkg == null)
+                || pkg.toLowerCase().contains("systemui")
+                || pkg.toLowerCase().contains("launcher")
+                || pkg.toLowerCase().contains("recents");
+
+        if (looksLikeSystem) {
+            AccessibilityNodeInfo root = null;
+            try {
+                root = getRootInActiveWindow();
+                if (root != null) {
+                    CharSequence rootPkgCs = root.getPackageName();
+                    if (rootPkgCs != null) {
+                        String resolved = rootPkgCs.toString();
+                        Log.i(TAG, "Resolved foreground package from root: " + resolved + " (eventPkg=" + pkg + ")");
+                        pkg = resolved;
+                    } else {
+                        Log.i(TAG, "Root window has no package (eventPkg=" + pkg + ")");
+                    }
+                } else {
+                    Log.i(TAG, "getRootInActiveWindow() returned null (eventPkg=" + pkg + ")");
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to resolve package from root window", e);
+            } finally {
+                if (root != null) {
+                    try { root.recycle(); } catch (Exception ignored) {}
+                }
+            }
+        }
+
+        // 2) If still unknown, bail out
+        if (pkg == null) {
+            Log.i(TAG, "Could not determine foreground package; skipping event");
+            return;
+        }
+
+        Log.i(TAG, "Evaluating package: " + pkg);
+
+        // 3) Ignore events from our own package so overlay won't trigger while in-app
         if (pkg.equals(getPackageName())) {
             Log.i(TAG, "Ignoring event from our own package: " + pkg);
             return;
         }
 
-        // If overlay is already shown, skip starting another one
+        // 4) If overlay is already shown, skip
         if (OverlayState.isShown()) {
             Log.i(TAG, "Overlay already shown — skipping start for " + pkg);
             return;
         }
 
-        // Load blocked set (defensive copy)
+        // 5) Check cooldown recorded when user dismissed overlay
+        long lastDismiss = CooldownManager.getLastDismiss(pkg); // logs inside CooldownManager
+        long now = System.currentTimeMillis();
+        final long COOLDOWN_MS = 2000L; // use 2s for debugging; raise to 2000-4000ms in production
+        if (now - lastDismiss < COOLDOWN_MS) {
+            Log.i(TAG, "Cooldown active for " + pkg + " remaining=" + (COOLDOWN_MS - (now - lastDismiss)) + "ms");
+            return;
+        }
+
+        // 6) Load blocked set and verify
         Set<String> blocked = loadBlockedSet();
         if (!blocked.contains(pkg)) {
-            // not a blocked app
+            Log.i(TAG, "Package not blocked: " + pkg);
             return;
         }
 
-        long now = System.currentTimeMillis();
-        // Debounce: if we already showed overlay for this package recently, skip
-        if (pkg.equals(lastPackageShown) && (now - lastShownAt) < DEBOUNCE_MS) {
-            Log.i(TAG, "Debounced event for " + pkg);
-            return;
-        }
+        // 7) Final local for lambda capture
+        final String resolvedPkgForIntent = pkg;
 
-        // Mark state and update debounce timestamps BEFORE posting the start
-        lastPackageShown = pkg;
-        lastShownAt = now;
-        OverlayState.setShown(true);
-
-        // Post to main thread to start activity safely
+        // 8) Post to main thread and set guard only after startActivity succeeds
         mainHandler.post(() -> {
             try {
+                if (OverlayState.isShown()) {
+                    Log.i(TAG, "Overlay already shown at post time — skipping for " + resolvedPkgForIntent);
+                    return;
+                }
+
                 Intent intent = new Intent(this, OverlayActivity.class);
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                intent.putExtra("target_pkg", pkg); // pass the blocked package
+                // Flags to ensure the overlay activity is brought to front reliably
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+                intent.putExtra("target_pkg", resolvedPkgForIntent);
+
                 startActivity(intent);
-                Log.i(TAG, "OverlayActivity started for " + pkg);
+
+                // mark overlay shown and update timestamps only after startActivity
+                OverlayState.setShown(true);
+                lastPackageShown = resolvedPkgForIntent;
+                lastShownAt = System.currentTimeMillis();
+                Log.i(TAG, "OverlayActivity started for " + resolvedPkgForIntent + " at " + lastShownAt);
             } catch (Exception e) {
-                Log.e(TAG, "Failed to start OverlayActivity", e);
-                // clear the shown flag so we can try again later
+                Log.e(TAG, "Failed to start OverlayActivity for " + resolvedPkgForIntent, e);
                 OverlayState.setShown(false);
-                // Fallback: you may want to show a notification that user can tap to open overlay
-                // showEnableOverlayNotification(pkg);
             }
         });
     }
+
+
 
     @Override
     public void onInterrupt() {

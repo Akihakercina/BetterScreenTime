@@ -32,11 +32,13 @@
             android:foregroundServiceType="shortService" />
         <activity
             android:name=".OverlayActivity"
-            android:exported="true"
+            android:theme="@style/Theme.MaterialComponents.DayNight.NoActionBar"
+            android:taskAffinity=""
             android:excludeFromRecents="true"
-            android:taskAffinity="">
-            <!-- empty taskAffinity keeps it out of your app's normal task -->
+            android:launchMode="singleTask"
+            android:showOnLockScreen="true">
         </activity>
+
         <activity
             android:name=".MainActivity"
             android:exported="false" />
