@@ -1,142 +1,135 @@
-package com.example.betterscreentime; // use your package
+package com.example.betterscreentime;
 
+import android.app.ActivityManager;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
-import android.view.View;
+import android.view.MotionEvent;
 import android.view.Window;
 import android.view.WindowManager;
-import android.view.inputmethod.EditorInfo;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
+
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
-import java.util.Random;
 
 public class OverlayActivity extends AppCompatActivity {
+    private static final String TAG = "OverlayActivity";
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+
+    private boolean answeredCorrectly = false;
+    private String targetPkg;
+
+    // UI
     private TextView questionText;
     private EditText answerInput;
     private TextView feedbackText;
     private Button submitButton;
-    private String targetPkg;
-    private boolean answeredCorrectly = false;
-    private int correctAnswer;
-    private static final String TAG = "OverlayActivity";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        // Request no title BEFORE setContentView
+        supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        // Fullscreen flags
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 WindowManager.LayoutParams.FLAG_FULLSCREEN);
-
-        // Optional: keep screen on while overlay is visible
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        // Inflate your overlay layout (make it full-screen and opaque)
-        setContentView(R.layout.activity_overlay);
-        View root = findViewById(R.id.overlay_root);
-        if (root == null) {
-            Log.e(TAG, "overlay_root is null — check layout file and id");
-        } else {
-            root.setClickable(true);
-            root.setOnClickListener(v -> v.performClick());
-        }
-        targetPkg = getIntent().getStringExtra("target_pkg");
+        // Prevent finishing by outside touch
         setFinishOnTouchOutside(false);
+
+        // Inflate layout
+        setContentView(R.layout.activity_overlay);
+
+        // Read extras
+        targetPkg = getIntent().getStringExtra("target_pkg");
         answeredCorrectly = false;
 
-        // Disable back button using OnBackPressedDispatcher
+        // Disable Back while overlay active
         OnBackPressedCallback callback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 // blocked while overlay is active
+                Log.i(TAG, "Back pressed but blocked (answeredCorrectly=" + answeredCorrectly + ")");
             }
         };
         getOnBackPressedDispatcher().addCallback(this, callback);
 
+        // Wire UI (ensure IDs match activity_overlay.xml)
         questionText = findViewById(R.id.questionText);
         answerInput = findViewById(R.id.answerInput);
         feedbackText = findViewById(R.id.feedbackText);
         submitButton = findViewById(R.id.submitButton);
 
-        generateMathQuestion();
+        if (submitButton == null || answerInput == null || questionText == null) {
+            Log.e(TAG, "One or more views are null — check activity_overlay.xml ids");
+        }
 
-        // Submit on button
         submitButton.setOnClickListener(v -> checkAnswer());
-
-        // Submit when user presses Done on keyboard
         answerInput.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
                 checkAnswer();
                 return true;
             }
             return false;
         });
 
-
-    }
-    private final Handler uiHandler = new Handler(Looper.getMainLooper());
-    private void onCorrectAnswer() {
-        Log.i("OverlayActivity", "onCorrectAnswer called for " + targetPkg);
-
-        // mark and record dismissal immediately (only here)
-        answeredCorrectly = true;
-        long now = System.currentTimeMillis();
-        CooldownManager.recordDismiss(targetPkg, now);
-        Log.i("OverlayActivity", "Recorded dismissal for " + targetPkg + " at " + now);
-
-        // finish overlay and clear shown flag after a short delay
-        finish();
-        uiHandler.postDelayed(() -> {
-            OverlayState.setShown(false);
-            Log.i("OverlayActivity", "OverlayState cleared (delayed) at " + System.currentTimeMillis());
-        }, 300);
-    }
-    private void generateMathQuestion() {
-        Random r = new Random();
-        int a = r.nextInt(9) + 1; // 1..9
-        int b = r.nextInt(9) + 1;
-        correctAnswer = a + b;
-        questionText.setText("What is " + a + " + " + b + " ?");
-        feedbackText.setText("");
-        answerInput.setText("");
-        answerInput.requestFocus();
-    }
-
-    private void checkAnswer() {
-        String input = answerInput.getText().toString().trim();
-        if (input.isEmpty()) {
-            feedbackText.setText("Please enter an answer.");
-            return;
+        // Consume touches on root and call performClick for accessibility
+        View root = findViewById(R.id.overlay_root);
+        if (root != null) {
+            root.setClickable(true);
+            root.setOnTouchListener(new View.OnTouchListener() {
+                private float downX, downY;
+                private static final int CLICK_THRESHOLD = 20;
+                @Override
+                public boolean onTouch(View v, MotionEvent ev) {
+                    switch (ev.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            downX = ev.getX();
+                            downY = ev.getY();
+                            return true;
+                        case MotionEvent.ACTION_UP:
+                            float dx = Math.abs(ev.getX() - downX);
+                            float dy = Math.abs(ev.getY() - downY);
+                            if (dx < CLICK_THRESHOLD && dy < CLICK_THRESHOLD) {
+                                v.performClick();
+                            }
+                            return true;
+                        case MotionEvent.ACTION_CANCEL:
+                            return true;
+                        default:
+                            return true;
+                    }
+                }
+            });
+        } else {
+            Log.e(TAG, "overlay_root is null — check layout file and id");
         }
+
+        // Generate question after UI exists
+        generateMathQuestion();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // Try to start lock task (screen pinning / kiosk). This will succeed only if app is whitelisted or device owner.
         try {
-            int ans = Integer.parseInt(input);
-            if (ans == correctAnswer) {
-                onCorrectAnswer();
-                //finish(); // close overlay on correct answer
-            } else {
-                feedbackText.setText("Incorrect. Try another one.");
-                generateMathQuestion(); // new challenge
-            }
-        } catch (NumberFormatException e) {
-            feedbackText.setText("Please enter a valid number.");
-        }
-    }
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        OverlayState.setShown(false);
-    }
-    @Override
-    public void onUserLeaveHint() {
-        super.onUserLeaveHint();
-        Log.i(TAG, "onUserLeaveHint called; answeredCorrectly=" + answeredCorrectly);
-        if (!answeredCorrectly) {
-            // Reopen overlay quickly to prevent bypass
-            uiHandler.postDelayed(this::bringToFrontIfNeeded, 150);
+            startLockTask();
+            Log.i(TAG, "startLockTask() called");
+        } catch (Exception e) {
+            Log.w(TAG, "startLockTask failed (not device owner or not whitelisted)", e);
         }
     }
 
@@ -145,39 +138,101 @@ public class OverlayActivity extends AppCompatActivity {
         super.onPause();
         Log.i(TAG, "onPause; answeredCorrectly=" + answeredCorrectly);
         if (!answeredCorrectly) {
-            // If activity is being backgrounded and challenge not answered, bring it back
+            // Best-effort: bring overlay back quickly if backgrounded
             uiHandler.postDelayed(this::bringToFrontIfNeeded, 150);
         }
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        Log.i(TAG, "onResume; answeredCorrectly=" + answeredCorrectly);
+    public void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        Log.i(TAG, "onUserLeaveHint; answeredCorrectly=" + answeredCorrectly);
+        if (!answeredCorrectly) {
+            uiHandler.postDelayed(this::bringToFrontIfNeeded, 150);
+        }
     }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        OverlayState.setShown(false);
+        Log.i(TAG, "onDestroy cleared OverlayState; answeredCorrectly=" + answeredCorrectly);
+    }
+
     @Override
     public void finish() {
         if (!answeredCorrectly) {
-            Log.i(TAG, "finish() called but challenge not answered — ignoring finish");
-            // Optionally flash a message to user: "You must complete the challenge"
+            Log.i(TAG, "finish() blocked because challenge not answered");
             return;
         }
+        // stop lock task if active
+        try {
+            stopLockTask();
+            Log.i(TAG, "stopLockTask() called");
+        } catch (Exception ignored) {}
         super.finish();
     }
+
+    // Called when user gives correct answer
+    private void onCorrectAnswer() {
+        Log.i(TAG, "onCorrectAnswer called for " + targetPkg);
+        answeredCorrectly = true;
+
+        long now = System.currentTimeMillis();
+        CooldownManager.recordDismiss(targetPkg, now);
+        Log.i(TAG, "Recorded dismissal for " + targetPkg + " at " + now);
+
+        // Clear shown flag shortly after finishing
+        uiHandler.postDelayed(() -> {
+            OverlayState.setShown(false);
+            Log.i(TAG, "OverlayState cleared (delayed) at " + System.currentTimeMillis());
+        }, 300);
+
+        // Stop lock task and finish
+        try { stopLockTask(); } catch (Exception ignored) {}
+        finish();
+    }
+
+    // Bring overlay back to front (best-effort fallback)
     private void bringToFrontIfNeeded() {
         if (answeredCorrectly) return;
-
-        Log.i(TAG, "bringToFrontIfNeeded: attempting to bring overlay to front");
+        Log.i(TAG, "bringToFrontIfNeeded: relaunching overlay");
         try {
             Intent intent = new Intent(this, OverlayActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
                     | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             intent.putExtra("target_pkg", targetPkg);
             startActivity(intent);
         } catch (Exception e) {
             Log.e(TAG, "Failed to bring overlay to front", e);
+        }
+    }
+
+    // --- Example simple challenge logic (replace with your real logic) ---
+    private int expectedAnswer = 0;
+    private void generateMathQuestion() {
+        int a = 2 + (int)(Math.random() * 8);
+        int b = 1 + (int)(Math.random() * 8);
+        expectedAnswer = a + b;
+        if (questionText != null) questionText.setText("What is " + a + " + " + b + " ?");
+        if (feedbackText != null) feedbackText.setText("");
+        if (answerInput != null) answerInput.setText("");
+    }
+
+    private void checkAnswer() {
+        if (answerInput == null) return;
+        String s = answerInput.getText().toString().trim();
+        try {
+            int v = Integer.parseInt(s);
+            if (v == expectedAnswer) {
+                if (feedbackText != null) feedbackText.setText("Correct");
+                onCorrectAnswer();
+            } else {
+                if (feedbackText != null) feedbackText.setText("Wrong, try again");
+            }
+        } catch (NumberFormatException e) {
+            if (feedbackText != null) feedbackText.setText("Enter a number");
         }
     }
 }
