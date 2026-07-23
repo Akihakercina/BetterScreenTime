@@ -138,8 +138,8 @@ public class OverlayActivity extends AppCompatActivity {
         super.onPause();
         Log.i(TAG, "onPause; answeredCorrectly=" + answeredCorrectly);
         if (!answeredCorrectly) {
-            // Best-effort: bring overlay back quickly if backgrounded
-            uiHandler.postDelayed(this::bringToFrontIfNeeded, 150);
+            uiHandler.removeCallbacks(bringBackRunnable);
+            uiHandler.postDelayed(bringBackRunnable, 150);
         }
     }
 
@@ -148,7 +148,8 @@ public class OverlayActivity extends AppCompatActivity {
         super.onUserLeaveHint();
         Log.i(TAG, "onUserLeaveHint; answeredCorrectly=" + answeredCorrectly);
         if (!answeredCorrectly) {
-            uiHandler.postDelayed(this::bringToFrontIfNeeded, 150);
+            uiHandler.removeCallbacks(bringBackRunnable);
+            uiHandler.postDelayed(bringBackRunnable, 150);
         }
     }
 
@@ -174,24 +175,38 @@ public class OverlayActivity extends AppCompatActivity {
     }
 
     // Called when user gives correct answer
+    private final Runnable bringBackRunnable = this::bringToFrontIfNeeded;
+
     private void onCorrectAnswer() {
         Log.i(TAG, "onCorrectAnswer called for " + targetPkg);
+
+        // 1) mark solved immediately so other lifecycle callbacks stop relaunching
         answeredCorrectly = true;
 
+        // 2) cancel any pending bring-back attempts
+        uiHandler.removeCallbacks(bringBackRunnable);
+
+        // 3) record dismissal (cooldown) — only place where this should be called
         long now = System.currentTimeMillis();
         CooldownManager.recordDismiss(targetPkg, now);
         Log.i(TAG, "Recorded dismissal for " + targetPkg + " at " + now);
 
-        // Clear shown flag shortly after finishing
-        uiHandler.postDelayed(() -> {
-            OverlayState.setShown(false);
-            Log.i(TAG, "OverlayState cleared (delayed) at " + System.currentTimeMillis());
-        }, 300);
+        // 4) stop lock task if active (safe to call even if not whitelisted)
+        try {
+            stopLockTask();
+            Log.i(TAG, "stopLockTask() called");
+        } catch (Exception e) {
+            Log.w(TAG, "stopLockTask() failed or not active", e);
+        }
 
-        // Stop lock task and finish
-        try { stopLockTask(); } catch (Exception ignored) {}
+        // 5) clear overlay state immediately so service won't think it's still shown
+        OverlayState.setShown(false);
+        Log.i(TAG, "OverlayState cleared (immediate) at " + System.currentTimeMillis());
+
+        // 6) finish the activity (guarded finish allows this because answeredCorrectly==true)
         finish();
     }
+
 
     // Bring overlay back to front (best-effort fallback)
     private void bringToFrontIfNeeded() {
