@@ -114,7 +114,7 @@ public class BlockerAccessibilityService extends AccessibilityService {
         // 5) Check cooldown recorded when user dismissed overlay
         long lastDismiss = CooldownManager.getLastDismiss(pkg); // logs inside CooldownManager
         long now = System.currentTimeMillis();
-        final long COOLDOWN_MS = 20000L; // use 2s for debugging; raise to 2000-4000ms in production
+        final long COOLDOWN_MS = 20000L;
         if (now - lastDismiss < COOLDOWN_MS) {
             Log.i(TAG, "Cooldown active for " + pkg + " remaining=" + (COOLDOWN_MS - (now - lastDismiss)) + "ms");
             return;

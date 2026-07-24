@@ -1,10 +1,9 @@
 package com.example.betterscreentime;
 
-import android.app.ActivityManager;
-import android.app.admin.DevicePolicyManager;
-import android.content.ComponentName;
+import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -178,35 +177,78 @@ public class OverlayActivity extends AppCompatActivity {
     private final Runnable bringBackRunnable = this::bringToFrontIfNeeded;
 
     private void onCorrectAnswer() {
-        Log.i(TAG, "onCorrectAnswer called for " + targetPkg);
+        Log.i(TAG, "onCorrectAnswer for " + targetPkg);
 
-        // 1) mark solved immediately so other lifecycle callbacks stop relaunching
+        // 1) mark answered and cancel pending relaunches
         answeredCorrectly = true;
-
-        // 2) cancel any pending bring-back attempts
         uiHandler.removeCallbacks(bringBackRunnable);
 
-        // 3) record dismissal (cooldown) — only place where this should be called
+        // 2) record dismissal (cooldown)
         long now = System.currentTimeMillis();
         CooldownManager.recordDismiss(targetPkg, now);
-        Log.i(TAG, "Recorded dismissal for " + targetPkg + " at " + now);
 
-        // 4) stop lock task if active (safe to call even if not whitelisted)
-        try {
-            stopLockTask();
-            Log.i(TAG, "stopLockTask() called");
-        } catch (Exception e) {
-            Log.w(TAG, "stopLockTask() failed or not active", e);
+        // 3) clear overlay shown state immediately
+        OverlayState.setShown(false);
+
+        // 4) try to dismiss keyguard (will prompt if secure)
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        if (km != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true);
+                setTurnScreenOn(true);
+                km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
+                    @Override
+                    public void onDismissSucceeded() {
+                        Log.i(TAG, "Keyguard dismissed successfully");
+                        launchTargetAndFinish();
+                    }
+                    @Override
+                    public void onDismissError() {
+                        Log.w(TAG, "Keyguard dismiss error");
+                        // still try to launch app
+                        launchTargetAndFinish();
+                    }
+                });
+                // return here; launchTargetAndFinish will be called from callback
+                return;
+            } else {
+                // legacy flags
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                        | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+            }
         }
 
-        // 5) clear overlay state immediately so service won't think it's still shown
-        OverlayState.setShown(false);
-        Log.i(TAG, "OverlayState cleared (immediate) at " + System.currentTimeMillis());
+        // 5) if no keyguard callback path, launch target and finish now
+        launchTargetAndFinish();
+    }
+    private void launchTargetAndFinish() {
+        // 6) attempt to bring the target app to foreground
+        try {
+            PackageManager pm = getPackageManager();
+            Intent launch = pm.getLaunchIntentForPackage(targetPkg);
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                startActivity(launch);
+                Log.i(TAG, "Launched target app: " + targetPkg);
+            } else {
+                Log.w(TAG, "No launch intent for " + targetPkg);
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to launch target app", e);
+        }
 
-        // 6) finish the activity (guarded finish allows this because answeredCorrectly==true)
+        // 7) stop lock task if active (safe to call)
+        try {
+            stopLockTask();
+            Log.i(TAG, "stopLockTask called");
+        } catch (Exception e) {
+            Log.w(TAG, "stopLockTask failed or not active", e);
+        }
+
+        // 8) final cleanup and finish
+        OverlayState.setShown(false);
         finish();
     }
-
 
     // Bring overlay back to front (best-effort fallback)
     private void bringToFrontIfNeeded() {
@@ -223,6 +265,25 @@ public class OverlayActivity extends AppCompatActivity {
             Log.e(TAG, "Failed to bring overlay to front", e);
         }
     }
+    @Override
+    protected void onResume() {
+        super.onResume();
+
+        // Keep immersive UI
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN);
+
+        // Attempt to pin the activity (safe to call even if already pinned)
+        try {
+            startLockTask();
+            Log.i("OverlayActivity", "startLockTask called to re-pin");
+        } catch (Exception e) {
+            Log.w("OverlayActivity", "startLockTask failed", e);
+        }
+    }
+
 
     // --- Example simple challenge logic (replace with your real logic) ---
     private int expectedAnswer = 0;
