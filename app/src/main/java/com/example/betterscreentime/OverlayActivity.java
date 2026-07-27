@@ -22,6 +22,8 @@ import androidx.appcompat.app.AppCompatActivity;
 
 public class OverlayActivity extends AppCompatActivity {
     private static final String TAG = "OverlayActivity";
+    public static final String ACTION_OVERLAY_DISMISSED = "com.example.betterscreentime.ACTION_OVERLAY_DISMISSED";
+
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
     private boolean answeredCorrectly = false;
@@ -32,6 +34,9 @@ public class OverlayActivity extends AppCompatActivity {
     private EditText answerInput;
     private TextView feedbackText;
     private Button submitButton;
+
+    // Challenge state
+    private int expectedAnswer = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -52,7 +57,7 @@ public class OverlayActivity extends AppCompatActivity {
         setContentView(R.layout.activity_overlay);
 
         // Read extras
-        targetPkg = getIntent().getStringExtra("target_pkg");
+        targetPkg = getIntent() != null ? getIntent().getStringExtra("target_pkg") : null;
         answeredCorrectly = false;
 
         // Disable Back while overlay active
@@ -136,8 +141,8 @@ public class OverlayActivity extends AppCompatActivity {
     protected void onPause() {
         super.onPause();
         Log.i(TAG, "onPause; answeredCorrectly=" + answeredCorrectly);
+        uiHandler.removeCallbacks(bringBackRunnable);
         if (!answeredCorrectly) {
-            uiHandler.removeCallbacks(bringBackRunnable);
             uiHandler.postDelayed(bringBackRunnable, 150);
         }
     }
@@ -146,8 +151,8 @@ public class OverlayActivity extends AppCompatActivity {
     public void onUserLeaveHint() {
         super.onUserLeaveHint();
         Log.i(TAG, "onUserLeaveHint; answeredCorrectly=" + answeredCorrectly);
+        uiHandler.removeCallbacks(bringBackRunnable);
         if (!answeredCorrectly) {
-            uiHandler.removeCallbacks(bringBackRunnable);
             uiHandler.postDelayed(bringBackRunnable, 150);
         }
     }
@@ -176,51 +181,60 @@ public class OverlayActivity extends AppCompatActivity {
     // Called when user gives correct answer
     private final Runnable bringBackRunnable = this::bringToFrontIfNeeded;
 
+    /**
+     * Replaces previous onCorrectAnswer with a robust dismissal flow:
+     * - cancels pending relaunches
+     * - records dismissal via CooldownManager
+     * - clears OverlayState
+     * - broadcasts dismissal so the service can react immediately
+     * - attempts to dismiss keyguard and then launches the target app and finishes
+     */
     private void onCorrectAnswer() {
         Log.i(TAG, "onCorrectAnswer for " + targetPkg);
 
-        // 1) mark answered and cancel pending relaunches
+        long now = System.currentTimeMillis();
+
+// 1) mark answered and cancel pending relaunches
         answeredCorrectly = true;
         uiHandler.removeCallbacks(bringBackRunnable);
 
-        // 2) record dismissal (cooldown)
-        long now = System.currentTimeMillis();
-        CooldownManager.recordDismiss(targetPkg, now);
+// 2) record in-memory dismissal immediately (atomic, visible to service)
+        OverlayState.recordDismissInMemory(targetPkg, now);
 
-        // 3) clear overlay shown state immediately
+// 3) persist to prefs asynchronously (backup)
+        android.content.SharedPreferences prefs = getApplicationContext()
+                .getSharedPreferences("blocker_prefs", Context.MODE_PRIVATE);
+        prefs.edit().putLong("dismiss_ts_" + targetPkg, now).apply();
+
+// 4) clear shown state and broadcast so service can react if needed
         OverlayState.setShown(false);
+        Intent i = new Intent("com.example.betterscreentime.ACTION_OVERLAY_DISMISSED");
+        i.putExtra("target_pkg", targetPkg);
+        sendBroadcast(i);
 
-        // 4) try to dismiss keyguard (will prompt if secure)
+        // 5) try to dismiss keyguard and then launch target and finish
         KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-        if (km != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                setShowWhenLocked(true);
-                setTurnScreenOn(true);
-                km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
-                    @Override
-                    public void onDismissSucceeded() {
-                        Log.i(TAG, "Keyguard dismissed successfully");
-                        launchTargetAndFinish();
-                    }
-                    @Override
-                    public void onDismissError() {
-                        Log.w(TAG, "Keyguard dismiss error");
-                        // still try to launch app
-                        launchTargetAndFinish();
-                    }
-                });
-                // return here; launchTargetAndFinish will be called from callback
-                return;
-            } else {
-                // legacy flags
-                getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                        | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
-            }
+        if (km != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+            km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
+                @Override
+                public void onDismissSucceeded() {
+                    Log.i(TAG, "Keyguard dismissed successfully");
+                    launchTargetAndFinish();
+                }
+                @Override
+                public void onDismissError() {
+                    Log.w(TAG, "Keyguard dismiss error");
+                    launchTargetAndFinish();
+                }
+            });
+        } else {
+            // legacy path or no keyguard API available
+            launchTargetAndFinish();
         }
-
-        // 5) if no keyguard callback path, launch target and finish now
-        launchTargetAndFinish();
     }
+
     private void launchTargetAndFinish() {
         // 6) attempt to bring the target app to foreground
         try {
@@ -253,6 +267,10 @@ public class OverlayActivity extends AppCompatActivity {
     // Bring overlay back to front (best-effort fallback)
     private void bringToFrontIfNeeded() {
         if (answeredCorrectly) return;
+        if (OverlayState.isShown()) {
+            Log.i(TAG, "bringToFrontIfNeeded: overlay already shown, skipping relaunch");
+            return;
+        }
         Log.i(TAG, "bringToFrontIfNeeded: relaunching overlay");
         try {
             Intent intent = new Intent(this, OverlayActivity.class);
@@ -265,6 +283,7 @@ public class OverlayActivity extends AppCompatActivity {
             Log.e(TAG, "Failed to bring overlay to front", e);
         }
     }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -278,15 +297,13 @@ public class OverlayActivity extends AppCompatActivity {
         // Attempt to pin the activity (safe to call even if already pinned)
         try {
             startLockTask();
-            Log.i("OverlayActivity", "startLockTask called to re-pin");
+            Log.i(TAG, "startLockTask called to re-pin");
         } catch (Exception e) {
-            Log.w("OverlayActivity", "startLockTask failed", e);
+            Log.w(TAG, "startLockTask failed", e);
         }
     }
 
-
     // --- Example simple challenge logic (replace with your real logic) ---
-    private int expectedAnswer = 0;
     private void generateMathQuestion() {
         int a = 2 + (int)(Math.random() * 8);
         int b = 1 + (int)(Math.random() * 8);

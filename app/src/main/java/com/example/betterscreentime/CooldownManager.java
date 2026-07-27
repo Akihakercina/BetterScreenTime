@@ -1,28 +1,26 @@
 package com.example.betterscreentime;
 
-import android.util.Log;
+import android.content.Context;
+import android.content.SharedPreferences;
 
 public final class CooldownManager {
-    private static final java.util.Map<String, Long> lastDismissMs = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final String PREFS = "blocker_prefs";
+    private static final String KEY_PREFIX = "dismiss_ts_";
 
-    public static void recordDismiss(String pkg, long ts) {
-        if (pkg == null) return;
-        lastDismissMs.put(pkg, ts);
-        Log.i("CooldownManager", "recordDismiss pkg=" + pkg + " ts=" + ts);
+    private CooldownManager() {}
+
+    public static void recordDismiss(Context ctx, String pkg, long tsMillis) {
+        if (ctx == null || pkg == null) return;
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_PREFIX + pkg, tsMillis)
+                .apply(); // activity path can use apply()
     }
 
-    public static long getLastDismiss(String pkg) {
-        if (pkg == null) return 0L;
-        Long v = lastDismissMs.get(pkg);
-        long result = v == null ? 0L : v;
-        Log.i("CooldownManager", "getLastDismiss pkg=" + pkg + " -> " + result);
-        return result;
-    }
-
-    // debug helper you can call from adb or temporarily from code
-    public static void clearDismiss(String pkg) {
-        if (pkg == null) return;
-        lastDismissMs.remove(pkg);
-        Log.i("CooldownManager", "clearDismiss pkg=" + pkg);
+    public static long getLastDismiss(Context ctx, String pkg) {
+        if (ctx == null || pkg == null) return 0L;
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getLong(KEY_PREFIX + pkg, 0L);
     }
 }
+

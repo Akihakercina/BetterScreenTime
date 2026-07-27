@@ -112,7 +112,7 @@ public class BlockerAccessibilityService extends AccessibilityService {
         }
 
         // 5) Check cooldown recorded when user dismissed overlay
-        long lastDismiss = CooldownManager.getLastDismiss(pkg); // logs inside CooldownManager
+        long lastDismiss = CooldownManager.getLastDismiss(getApplicationContext(),pkg); // logs inside CooldownManager
         long now = System.currentTimeMillis();
         final long COOLDOWN_MS = 20000L;
         if (now - lastDismiss < COOLDOWN_MS) {
@@ -133,13 +133,38 @@ public class BlockerAccessibilityService extends AccessibilityService {
         // 8) Post to main thread and set guard only after startActivity succeeds
         mainHandler.post(() -> {
             try {
-                if (OverlayState.isShown()) {
-                    Log.i(TAG, "Overlay already shown at post time — skipping for " + resolvedPkgForIntent);
+                try {
+                    if (OverlayState.isShown()) {
+                        Log.i(TAG, "Overlay already shown at post time — skipping for " + resolvedPkgForIntent);
+                        return;
+                    }
+                } catch (Exception ignored) {}
+
+                // 1) Check in-memory dismissal first (fast, authoritative)
+                long lastDismissNow = OverlayState.getLastDismissInMemory(resolvedPkgForIntent);
+                long nowPost = System.currentTimeMillis();
+                if (nowPost - lastDismissNow < COOLDOWN_MS) {
+                    Log.i(TAG, "Cooldown active (in-memory) at post time for " + resolvedPkgForIntent + " remaining=" + (COOLDOWN_MS - (nowPost - lastDismissNow)) + "ms; skipping overlay");
                     return;
                 }
 
+                // 2) Fallback: check persisted prefs (in case memory wasn't set)
+                try {
+                    android.content.SharedPreferences prefsPost =
+                            getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                    long persisted = prefsPost.getLong("dismiss_ts_" + resolvedPkgForIntent, 0L);
+                    if (nowPost - persisted < COOLDOWN_MS) {
+                        Log.i(TAG, "Cooldown active (prefs) at post time for " + resolvedPkgForIntent + " remaining=" + (COOLDOWN_MS - (nowPost - persisted)) + "ms; skipping overlay");
+                        // update in-memory so future checks are immediate
+                        OverlayState.recordDismissInMemory(resolvedPkgForIntent, persisted);
+                        return;
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "Failed to read lastDismiss in post for " + resolvedPkgForIntent, e);
+                }
+
+                // 3) No recent dismissal — start overlay
                 Intent intent = new Intent(this, OverlayActivity.class);
-                // Flags to ensure the overlay activity is brought to front reliably
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                         | Intent.FLAG_ACTIVITY_CLEAR_TOP
                         | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
@@ -156,6 +181,7 @@ public class BlockerAccessibilityService extends AccessibilityService {
                 Log.e(TAG, "Failed to start OverlayActivity for " + resolvedPkgForIntent, e);
                 OverlayState.setShown(false);
             }
+
         });
     }
 
