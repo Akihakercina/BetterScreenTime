@@ -20,10 +20,17 @@ public class BlockerAccessibilityService extends AccessibilityService {
     private static final String TAG = "BlockerA11yService";
     private static final String PREFS = "blocker_prefs";
     private static final String KEY_BLOCKED = "blocked_apps";
-
+    private final java.util.concurrent.atomic.AtomicBoolean startingOverlay = new java.util.concurrent.atomic.AtomicBoolean(false);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private String lastPackageShown = null;
     private long lastShownAt = 0L;
+    private static final String TAG2 = "ForegroundWatcher";
+    private static final long REPIN_DELAY_MS = 300L; // debounce before re-pin
+    private static final long BACKOFF_MS = 2000L; // backoff after a repin attempt
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean recentlyRePinned = false;
+    private final Runnable repinRunnable = this::attemptRePin;
     public static boolean isAccessibilityServiceEnabled(Context context, Class<?> serviceClass) {
         final String enabledServices = Settings.Secure.getString(
                 context.getContentResolver(),
@@ -54,6 +61,7 @@ public class BlockerAccessibilityService extends AccessibilityService {
                 && eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             return;
         }
+
 
         // 1) Resolve package from event or from root window if needed
         CharSequence pkgCs = event.getPackageName();
@@ -132,6 +140,12 @@ public class BlockerAccessibilityService extends AccessibilityService {
 
         // 8) Post to main thread and set guard only after startActivity succeeds
         mainHandler.post(() -> {
+            // guard: prevent overlapping overlay starts
+            if (!startingOverlay.compareAndSet(false, true)) {
+                Log.i(TAG2, "Another overlay start in progress; skipping for " + resolvedPkgForIntent);
+                return;
+            }
+
             try {
                 if (OverlayState.isShown()) {
                     Log.i(TAG, "Overlay already shown at post time — skipping for " + resolvedPkgForIntent);
@@ -155,8 +169,25 @@ public class BlockerAccessibilityService extends AccessibilityService {
             } catch (Exception e) {
                 Log.e(TAG, "Failed to start OverlayActivity for " + resolvedPkgForIntent, e);
                 OverlayState.setShown(false);
+            } finally {
+                // small delay before allowing another start to avoid immediate re-entry
+                mainHandler.postDelayed(() -> startingOverlay.set(false), 250);
             }
         });
+        // Do not schedule repin for launcher/home or obvious system packages
+        if (pkg != null) {
+            String lowerPkg = pkg.toLowerCase();
+            if (lowerPkg.contains("launcher") || lowerPkg.contains("home") || lowerPkg.contains("com.android.launcher") || lowerPkg.contains("com.google.android.apps.nexuslauncher")) {
+                Log.i(TAG2, "Not scheduling repin for launcher/home package: " + pkg);
+            } else {
+                handler.removeCallbacks(repinRunnable);
+                handler.postDelayed(repinRunnable, REPIN_DELAY_MS);
+                Log.i(TAG2, "Scheduled repin for package: " + pkg);
+            }
+        } else {
+            Log.i(TAG2, "Pkg null — not scheduling repin");
+        }
+
     }
 
 
@@ -172,4 +203,37 @@ public class BlockerAccessibilityService extends AccessibilityService {
         // Return a defensive copy to avoid concurrent modification
         return new HashSet<>(set);
     }
+
+    private void attemptRePin() {
+        try {
+            Log.i(TAG2, "Attempting to relaunch overlay activity for repin");
+            Intent overlay = new Intent();
+            overlay.setClassName(getPackageName(), getPackageName() + ".OverlayActivity");
+            overlay.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            overlay.putExtra("repin_attempt", true);
+            startActivity(overlay);
+
+            recentlyRePinned = true;
+            handler.postDelayed(() -> recentlyRePinned = false, BACKOFF_MS);
+        } catch (Exception e) {
+            Log.e(TAG2, "Failed to relaunch overlay for repin; falling back to app launch", e);
+            try {
+                Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                    launch.putExtra("repin_attempt", true);
+                    startActivity(launch);
+                    recentlyRePinned = true;
+                    handler.postDelayed(() -> recentlyRePinned = false, BACKOFF_MS);
+                } else {
+                    Log.w(TAG2, "No launch intent for package");
+                }
+            } catch (Exception ex) {
+                Log.e(TAG2, "Fallback launch also failed", ex);
+            }
+        }
+    }
+
 }
