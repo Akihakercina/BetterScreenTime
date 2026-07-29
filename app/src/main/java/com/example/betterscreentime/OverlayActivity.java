@@ -34,7 +34,7 @@ public class OverlayActivity extends AppCompatActivity {
     private EditText answerInput;
     private TextView feedbackText;
     private Button submitButton;
-
+    private Button skipButton;
     // Challenge state
     private int expectedAnswer = 0;
 
@@ -42,25 +42,19 @@ public class OverlayActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Request no title BEFORE setContentView
         supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
 
-        // Fullscreen flags
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        // Prevent finishing by outside touch
         setFinishOnTouchOutside(false);
 
-        // Inflate layout
         setContentView(R.layout.activity_overlay);
 
-        // Read extras
         targetPkg = getIntent() != null ? getIntent().getStringExtra("target_pkg") : null;
         answeredCorrectly = false;
 
-        // Disable Back while overlay active
         OnBackPressedCallback callback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -70,17 +64,18 @@ public class OverlayActivity extends AppCompatActivity {
         };
         getOnBackPressedDispatcher().addCallback(this, callback);
 
-        // Wire UI (ensure IDs match activity_overlay.xml)
         questionText = findViewById(R.id.questionText);
         answerInput = findViewById(R.id.answerInput);
         feedbackText = findViewById(R.id.feedbackText);
         submitButton = findViewById(R.id.submitButton);
+        skipButton = findViewById(R.id.btn_skip);
 
         if (submitButton == null || answerInput == null || questionText == null) {
             Log.e(TAG, "One or more views are null — check activity_overlay.xml ids");
         }
 
         submitButton.setOnClickListener(v -> checkAnswer());
+        skipButton.setOnClickListener(v -> onSkipClicked());
         answerInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
                 checkAnswer();
@@ -157,6 +152,62 @@ public class OverlayActivity extends AppCompatActivity {
         }
     }
 
+    private static final String PREFS = "blocker_prefs";
+    private static final String KEY_PENDING_CLOSE_PKG = "pending_close_pkg";
+    private static final String ACTION_CLOSE_BLOCKED = "com.example.betterscreentime.ACTION_CLOSE_BLOCKED";
+    private static final String EXTRA_TARGET_PKG = "target_pkg";
+    private void onSkipClicked() {
+        Log.i(TAG, "Skip clicked for " + targetPkg);
+        long now = System.currentTimeMillis();
+
+        // record dismissal in-memory and persist (same as before)
+        try { OverlayState.recordDismissInMemory(targetPkg, now); } catch (Exception ignored) {}
+        getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putLong("dismiss_ts_" + targetPkg, now).apply();
+
+        // Broadcast dismissal so service updates state immediately
+        Intent dismissed = new Intent(ACTION_OVERLAY_DISMISSED);
+        dismissed.putExtra("target_pkg", targetPkg);
+        dismissed.setPackage(getPackageName());
+        sendBroadcast(dismissed);
+
+        // Check keyguard state
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        boolean locked = false;
+        if (km != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                locked = km.isDeviceLocked(); // true if device is locked (secure)
+            } else {
+                locked = km.isKeyguardLocked();
+            }
+        }
+
+        if (locked) {
+            // Persist pending close so service can pick it up after unlock
+            getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_PENDING_CLOSE_PKG, targetPkg).apply();
+
+            // Also send the close broadcast (service will detect lock and defer)
+            Intent close = new Intent(ACTION_CLOSE_BLOCKED);
+            close.putExtra(EXTRA_TARGET_PKG, targetPkg);
+            close.setPackage(getPackageName());
+            sendBroadcast(close);
+
+            Log.i(TAG, "Device locked — queued pending close for " + targetPkg);
+        } else {
+            // Device unlocked — request immediate close
+            Intent close = new Intent(ACTION_CLOSE_BLOCKED);
+            close.putExtra(EXTRA_TARGET_PKG, targetPkg);
+            close.setPackage(getPackageName());
+            sendBroadcast(close);
+        }
+
+        // Unpin and finish overlay
+        try { stopLockTask(); } catch (Exception ignored) {}
+        OverlayState.setShown(false);
+        finish();
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();
@@ -181,39 +232,26 @@ public class OverlayActivity extends AppCompatActivity {
     // Called when user gives correct answer
     private final Runnable bringBackRunnable = this::bringToFrontIfNeeded;
 
-    /**
-     * Replaces previous onCorrectAnswer with a robust dismissal flow:
-     * - cancels pending relaunches
-     * - records dismissal via CooldownManager
-     * - clears OverlayState
-     * - broadcasts dismissal so the service can react immediately
-     * - attempts to dismiss keyguard and then launches the target app and finishes
-     */
     private void onCorrectAnswer() {
         Log.i(TAG, "onCorrectAnswer for " + targetPkg);
 
         long now = System.currentTimeMillis();
 
-// 1) mark answered and cancel pending relaunches
         answeredCorrectly = true;
         uiHandler.removeCallbacks(bringBackRunnable);
 
-// 2) record in-memory dismissal immediately (atomic, visible to service)
         OverlayState.recordDismissInMemory(targetPkg, now);
 
-// 3) persist to prefs asynchronously (backup)
         android.content.SharedPreferences prefs = getApplicationContext()
                 .getSharedPreferences("blocker_prefs", Context.MODE_PRIVATE);
         prefs.edit().putLong("dismiss_ts_" + targetPkg, now).apply();
 
-// 4) clear shown state and broadcast so service can react if needed
         OverlayState.setShown(false);
         Intent i = new Intent("com.example.betterscreentime.ACTION_OVERLAY_DISMISSED");
         i.putExtra("target_pkg", targetPkg);
         sendBroadcast(i);
 
-        // 5) try to dismiss keyguard and then launch target and finish
-        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        /*KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
         if (km != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true);
             setTurnScreenOn(true);
@@ -232,11 +270,12 @@ public class OverlayActivity extends AppCompatActivity {
         } else {
             // legacy path or no keyguard API available
             launchTargetAndFinish();
-        }
+        }*/
+        launchTargetAndFinish();
     }
 
     private void launchTargetAndFinish() {
-        // 6) attempt to bring the target app to foreground
+
         try {
             PackageManager pm = getPackageManager();
             Intent launch = pm.getLaunchIntentForPackage(targetPkg);
@@ -251,7 +290,6 @@ public class OverlayActivity extends AppCompatActivity {
             Log.e(TAG, "Failed to launch target app", e);
         }
 
-        // 7) stop lock task if active (safe to call)
         try {
             stopLockTask();
             Log.i(TAG, "stopLockTask called");
@@ -259,7 +297,6 @@ public class OverlayActivity extends AppCompatActivity {
             Log.w(TAG, "stopLockTask failed or not active", e);
         }
 
-        // 8) final cleanup and finish
         OverlayState.setShown(false);
         finish();
     }

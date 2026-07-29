@@ -43,6 +43,13 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Submit" />
+    <Button
+        android:id="@+id/btn_skip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Skip"
+        android:contentDescription="Skip challenge and close blocked app" />
+
 
     <TextView
         android:id="@+id/feedbackText"

@@ -31,16 +31,23 @@ public class BlockListActivity extends AppCompatActivity {
     private static final String PREFS = "blocker_prefs";
     private static final String KEY_BLOCKED = "blocked_apps";
 
-    // Permission prompt cooldown (ms) and debounce delay (ms)
     private static final long PROMPT_COOLDOWN_MS = 10_000L;
     private static final long CHECK_DELAY_MS = 300L;
 
-    // Pref key used to mark that we opened Accessibility Settings and are awaiting user action
     private static final String KEY_AWAITING_A11Y = "awaiting_a11y_enable";
 
     private Set<String> blockedSet;
     private List<AppInfo> apps;
     private AppListAdapter adapter;
+
+    public static boolean isAccessibilityServiceEnabled(Context context, Class<?> serviceClass) {
+        final String enabledServices = Settings.Secure.getString(
+                context.getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (enabledServices == null) return false;
+        final String expected = context.getPackageName() + "/" + serviceClass.getName();
+        return enabledServices.toLowerCase().contains(expected.toLowerCase());
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,10 +70,8 @@ public class BlockListActivity extends AppCompatActivity {
         Button save = findViewById(R.id.saveButton);
         save.setOnClickListener(v -> {
             saveBlockedSet();
-            finish(); // close settings
+            finish();
         });
-
-        // No immediate prompt here; permission check is handled in onResume with debounce/guards.
     }
 
     @Override
@@ -75,44 +80,58 @@ public class BlockListActivity extends AppCompatActivity {
         setIntent(intent); // ensure onResume sees latest extras
         Log.i(TAG, "onNewIntent extras=" + (intent == null ? "null" : intent.getExtras()));
     }
+    private void ensureAccessibilityEnabled() {
+        if (isAccessibilityServiceEnabled(this, BlockerAccessibilityService.class)) return;
 
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Enable Accessibility")
+                .setMessage("This app needs the Accessibility service enabled to detect foreground apps and show the overlay. Tap Open Settings and enable the service for BetterScreenTime.")
+                .setCancelable(true)
+                .setPositiveButton("Open Settings", (dialog, which) -> {
+                    try {
+                        Intent intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(intent);
+                    } catch (Exception e) {
+                        // fallback: open general settings
+                        Intent intent = new Intent(android.provider.Settings.ACTION_SETTINGS);
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(intent);
+                    }
+                })
+                .setNegativeButton("Cancel", (d, w) -> d.dismiss())
+                .show();
+    }
     @Override
     protected void onResume() {
         super.onResume();
-
-        // Keep UI stable
+        ensureAccessibilityEnabled();
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_FULLSCREEN);
 
-        // If this launch was triggered by the AccessibilityService repin attempt, skip permission prompt
         boolean repin = getIntent() != null && getIntent().getBooleanExtra("repin_attempt", false);
         Log.i(TAG, "onResume repin=" + repin);
 
         if (repin) {
-            // Clear the extra so subsequent resumes behave normally
             if (getIntent() != null) getIntent().removeExtra("repin_attempt");
             Log.i(TAG, "Repin launch — skipping accessibility prompt");
             return;
         }
 
-        // Debounced check: give the service time to reconnect
         Handler h = new Handler(Looper.getMainLooper());
         Runnable checkRunnable = () -> {
             boolean enabled = ForegroundWatcherService.isAccessibilityServiceEnabled(this, ForegroundWatcherService.class);
             Log.i(TAG, "Accessibility enabled check result: " + enabled);
 
-            // If we previously opened Settings and are awaiting the user, handle that case specially
             boolean awaiting = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_AWAITING_A11Y, false);
             if (awaiting) {
                 if (enabled) {
-                    // User enabled the service — clear awaiting flag and continue without prompting
                     Log.i(TAG, "User enabled Accessibility after returning from Settings; clearing awaiting flag.");
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_AWAITING_A11Y, false).apply();
                     return;
                 } else {
-                    // Still awaiting but not enabled yet — do not auto-open Settings
                     Log.i(TAG, "Returned from Settings but Accessibility still not enabled; will not auto-open Settings.");
                     return;
                 }
@@ -142,7 +161,6 @@ public class BlockListActivity extends AppCompatActivity {
                 .setTitle("Enable Accessibility")
                 .setMessage("To block apps, please enable the Accessibility service for this app.")
                 .setPositiveButton("Open Settings", (dialog, which) -> {
-                    // Mark that we opened Settings and are awaiting the user to enable the service.
                     getSharedPreferences(PREFS, MODE_PRIVATE)
                             .edit()
                             .putBoolean(KEY_AWAITING_A11Y, true)
