@@ -37,7 +37,14 @@ public class BlockListActivity extends AppCompatActivity {
     private Set<String> blockedSet;
     private List<AppInfo> apps;
     private AppListAdapter adapter;
-
+    public static boolean isAccessibilityServiceEnabled(Context context, Class<?> serviceClass) {
+        final String enabledServices = Settings.Secure.getString(
+                context.getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (enabledServices == null) return false;
+        final String expected = context.getPackageName() + "/" + serviceClass.getName();
+        return enabledServices.toLowerCase().contains(expected.toLowerCase());
+    }
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -65,6 +72,28 @@ public class BlockListActivity extends AppCompatActivity {
             //showEnableAccessibilityNotification(this);
             showEnableAccessibilityDialog(this);
         }
+    }
+    private void ensureAccessibilityEnabled() {
+        if (isAccessibilityServiceEnabled(this, BlockerAccessibilityService.class)) return;
+
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Enable Accessibility")
+                .setMessage("This app needs the Accessibility service enabled to detect foreground apps and show the overlay. Tap Open Settings and enable the service for BetterScreenTime.")
+                .setCancelable(true)
+                .setPositiveButton("Open Settings", (dialog, which) -> {
+                    try {
+                        Intent intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(intent);
+                    } catch (Exception e) {
+                        // fallback: open general settings
+                        Intent intent = new Intent(android.provider.Settings.ACTION_SETTINGS);
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(intent);
+                    }
+                })
+                .setNegativeButton("Cancel", (d, w) -> d.dismiss())
+                .show();
     }
     private static final String CHANNEL_ID = "blocker_channel";
     private static final int NOTIF_ID = 1001;
