@@ -51,6 +51,12 @@
         android:contentDescription="Skip challenge and close blocked app" />
 
 
+    <Button
+        android:id="@+id/giveUpButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Give up" />
+
     <TextView
         android:id="@+id/feedbackText"
         android:layout_width="match_parent"
