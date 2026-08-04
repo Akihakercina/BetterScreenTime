@@ -230,7 +230,7 @@ public class OverlayActivity extends AppCompatActivity {
 
         // 2) record dismissal (cooldown)
         long now = System.currentTimeMillis();
-        CooldownManager.recordDismiss(targetPkg, now);
+        CooldownManager.recordDismiss(this,targetPkg, now);
 
         // 3) clear overlay shown state immediately
         OverlayState.setShown(false);

@@ -6,64 +6,57 @@
     android:background="@android:color/black"
     android:clickable="true"
     android:focusable="true">
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:orientation="vertical"
-    android:gravity="center"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="#CC000000"
-    android:padding="24dp">
-
-    <TextView
-        android:id="@+id/questionText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Question will appear here"
-        android:textColor="#FFFFFF"
-        android:textSize="20sp"
+    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        android:orientation="vertical"
         android:gravity="center"
-        android:layout_marginBottom="16dp"
-        android:importantForAccessibility="yes"
-        android:accessibilityLiveRegion="polite"/>
-
-    <EditText
-        android:id="@+id/answerInput"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="Type your answer"
-        android:inputType="text"
-        android:imeOptions="actionDone"
-        android:background="@android:drawable/edit_text"
-        android:padding="12dp"
-        android:layout_marginBottom="12dp"
-        android:importantForAccessibility="yes"/>
+        android:layout_height="match_parent"
+        android:background="#CC000000"
+        android:padding="24dp">
 
-    <Button
-        android:id="@+id/submitButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Submit" />
-    <Button
-        android:id="@+id/btn_skip"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Skip"
-        android:contentDescription="Skip challenge and close blocked app" />
+        <TextView
+            android:id="@+id/questionText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Question will appear here"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:gravity="center"
+            android:layout_marginBottom="16dp"
+            android:importantForAccessibility="yes"
+            android:accessibilityLiveRegion="polite"/>
 
+        <EditText
+            android:id="@+id/answerInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Type your answer"
+            android:inputType="text"
+            android:imeOptions="actionDone"
+            android:background="@android:drawable/edit_text"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp"
+            android:importantForAccessibility="yes"/>
 
-    <Button
-        android:id="@+id/giveUpButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Give up" />
+        <Button
+            android:id="@+id/submitButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Submit" />
 
-    <TextView
-        android:id="@+id/feedbackText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:textColor="#FFCC00"
-        android:textSize="14sp"
-        android:gravity="center"
-        android:layout_marginTop="12dp"/>
-</LinearLayout>
+        <Button
+            android:id="@+id/giveUpButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Give up" />
+
+        <TextView
+            android:id="@+id/feedbackText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#FFCC00"
+            android:textSize="14sp"
+            android:gravity="center"
+            android:layout_marginTop="12dp"/>
+    </LinearLayout>
 </FrameLayout>

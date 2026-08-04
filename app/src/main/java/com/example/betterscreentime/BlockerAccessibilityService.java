@@ -2,13 +2,9 @@ package com.example.betterscreentime;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
-import android.app.KeyguardManager;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -31,8 +27,7 @@ public class BlockerAccessibilityService extends AccessibilityService {
     private static final String TAG2 = "ForegroundWatcher";
     private static final long REPIN_DELAY_MS = 300L; // debounce before re-pin
     private static final long BACKOFF_MS = 2000L; // backoff after a repin attempt
-    private static final String ACTION_CLOSE_BLOCKED = "com.example.betterscreentime.ACTION_CLOSE_BLOCKED";
-    private static final String EXTRA_TARGET_PKG = "target_pkg";
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean recentlyRePinned = false;
     private final Runnable repinRunnable = this::attemptRePin;
@@ -44,95 +39,6 @@ public class BlockerAccessibilityService extends AccessibilityService {
         final String expected = context.getPackageName() + "/" + serviceClass.getName();
         return enabledServices.toLowerCase().contains(expected.toLowerCase());
     }
-    private static final String KEY_PENDING_CLOSE_PKG = "pending_close_pkg";
-    private final BroadcastReceiver overlayControlReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            if (intent == null || intent.getAction() == null) return;
-            String action = intent.getAction();
-            if (ACTION_CLOSE_BLOCKED.equals(action)) {
-                String pkg = intent.getStringExtra(EXTRA_TARGET_PKG);
-                Log.i(TAG, "overlayControlReceiver: close request for " + pkg);
-
-                KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-                boolean locked = false;
-                if (km != null) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        locked = km.isDeviceLocked();
-                    } else {
-                        locked = km.isKeyguardLocked();
-                    }
-                }
-
-                if (locked) {
-                    // Save pending close to prefs so it survives restarts
-                    try {
-                        getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                                .edit().putString(KEY_PENDING_CLOSE_PKG, pkg).apply();
-                        Log.i(TAG, "Device locked — saved pending close for " + pkg);
-                    } catch (Exception e) {
-                        Log.w(TAG, "Failed to persist pending close", e);
-                    }
-                    // Do not attempt performGlobalAction now; wait for unlock receiver
-                    return;
-                }
-
-                // Not locked — perform HOME now
-                boolean performed = false;
-                try {
-                    performed = performGlobalAction(GLOBAL_ACTION_HOME);
-                    Log.i(TAG, "Performed GLOBAL_ACTION_HOME to close blocked app (result=" + performed + ")");
-                } catch (Exception e) {
-                    Log.w(TAG, "GLOBAL_ACTION_HOME failed, falling back to home intent", e);
-                }
-                if (!performed) {
-                    try {
-                        Intent home = new Intent(Intent.ACTION_MAIN);
-                        home.addCategory(Intent.CATEGORY_HOME);
-                        home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        getApplicationContext().startActivity(home);
-                        Log.i(TAG, "Fallback home intent started");
-                    } catch (Exception ex) {
-                        Log.e(TAG, "Fallback home intent also failed", ex);
-                    }
-                }
-            }
-
-        }
-    };
-    private final BroadcastReceiver unlockReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            String a = intent != null ? intent.getAction() : null;
-            if (Intent.ACTION_USER_PRESENT.equals(a) || Intent.ACTION_SCREEN_ON.equals(a)) {
-                // Check pending close
-                SharedPreferences prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-                String pending = prefs.getString(KEY_PENDING_CLOSE_PKG, null);
-                if (pending != null) {
-                    Log.i(TAG, "Unlock detected; processing pending close for " + pending);
-                    // Clear pending first to avoid double-processing
-                    prefs.edit().remove(KEY_PENDING_CLOSE_PKG).apply();
-
-                    // Attempt to close now
-                    try {
-                        boolean performed = performGlobalAction(GLOBAL_ACTION_HOME);
-                        Log.i(TAG, "Performed GLOBAL_ACTION_HOME on unlock (result=" + performed + ")");
-                        if (!performed) {
-                            Intent home = new Intent(Intent.ACTION_MAIN);
-                            home.addCategory(Intent.CATEGORY_HOME);
-                            home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                            context.startActivity(home);
-                            Log.i(TAG, "Fallback home intent started on unlock");
-                        }
-                    } catch (Exception e) {
-                        Log.w(TAG, "Failed to perform close on unlock", e);
-                    }
-                }
-            }
-        }
-    };
-
-
     @Override
     public void onServiceConnected() {
         super.onServiceConnected();
@@ -144,20 +50,6 @@ public class BlockerAccessibilityService extends AccessibilityService {
         // Optionally limit to packages by setting info.packageNames = new String[] {"com.instagram.android"};
         setServiceInfo(info);
         Log.i(TAG, "Accessibility service connected");
-        try {
-            IntentFilter f = new IntentFilter();
-            f.addAction(ACTION_CLOSE_BLOCKED);
-            registerReceiver(overlayControlReceiver, f,RECEIVER_EXPORTED);
-            Log.i(TAG, "Registered overlayControlReceiver");
-
-            IntentFilter unlockFilter = new IntentFilter();
-            unlockFilter.addAction(Intent.ACTION_USER_PRESENT);
-            unlockFilter.addAction(Intent.ACTION_SCREEN_ON); // optional
-            registerReceiver(unlockReceiver, unlockFilter,RECEIVER_EXPORTED);
-            Log.i(TAG, "Registered overlayControlReceiver and unlockReceiver");
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to register overlayControlReceiver", e);
-        }
     }
 
     @Override
@@ -228,7 +120,7 @@ public class BlockerAccessibilityService extends AccessibilityService {
         }
 
         // 5) Check cooldown recorded when user dismissed overlay
-        long lastDismiss = CooldownManager.getLastDismiss(getApplicationContext(),pkg); // logs inside CooldownManager
+        long lastDismiss = CooldownManager.getLastDismiss(this,pkg); // logs inside CooldownManager
         long now = System.currentTimeMillis();
         final long COOLDOWN_MS = 20000L;
         if (now - lastDismiss < COOLDOWN_MS) {
@@ -255,38 +147,13 @@ public class BlockerAccessibilityService extends AccessibilityService {
             }
 
             try {
-                try {
-                    if (OverlayState.isShown()) {
-                        Log.i(TAG, "Overlay already shown at post time — skipping for " + resolvedPkgForIntent);
-                        return;
-                    }
-                } catch (Exception ignored) {}
-
-                // 1) Check in-memory dismissal first (fast, authoritative)
-                long lastDismissNow = OverlayState.getLastDismissInMemory(resolvedPkgForIntent);
-                long nowPost = System.currentTimeMillis();
-                if (nowPost - lastDismissNow < COOLDOWN_MS) {
-                    Log.i(TAG, "Cooldown active (in-memory) at post time for " + resolvedPkgForIntent + " remaining=" + (COOLDOWN_MS - (nowPost - lastDismissNow)) + "ms; skipping overlay");
+                if (OverlayState.isShown()) {
+                    Log.i(TAG, "Overlay already shown at post time — skipping for " + resolvedPkgForIntent);
                     return;
                 }
 
-                // 2) Fallback: check persisted prefs (in case memory wasn't set)
-                try {
-                    android.content.SharedPreferences prefsPost =
-                            getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-                    long persisted = prefsPost.getLong("dismiss_ts_" + resolvedPkgForIntent, 0L);
-                    if (nowPost - persisted < COOLDOWN_MS) {
-                        Log.i(TAG, "Cooldown active (prefs) at post time for " + resolvedPkgForIntent + " remaining=" + (COOLDOWN_MS - (nowPost - persisted)) + "ms; skipping overlay");
-                        // update in-memory so future checks are immediate
-                        OverlayState.recordDismissInMemory(resolvedPkgForIntent, persisted);
-                        return;
-                    }
-                } catch (Exception e) {
-                    Log.w(TAG, "Failed to read lastDismiss in post for " + resolvedPkgForIntent, e);
-                }
-
-                // 3) No recent dismissal — start overlay
                 Intent intent = new Intent(this, OverlayActivity.class);
+                // Flags to ensure the overlay activity is brought to front reliably
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                         | Intent.FLAG_ACTIVITY_CLEAR_TOP
                         | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
@@ -306,7 +173,6 @@ public class BlockerAccessibilityService extends AccessibilityService {
                 // small delay before allowing another start to avoid immediate re-entry
                 mainHandler.postDelayed(() -> startingOverlay.set(false), 250);
             }
-
         });
         // Do not schedule repin for launcher/home or obvious system packages
         if (pkg != null) {
@@ -324,9 +190,11 @@ public class BlockerAccessibilityService extends AccessibilityService {
 
     }
 
+
+
     @Override
     public void onInterrupt() {
-        // Required override.
+        // Required override. Clean up if needed.
     }
 
     private Set<String> loadBlockedSet() {
@@ -366,15 +234,6 @@ public class BlockerAccessibilityService extends AccessibilityService {
                 Log.e(TAG2, "Fallback launch also failed", ex);
             }
         }
-    }
-    @Override
-    public void onDestroy() {
-        try {
-            unregisterReceiver(overlayControlReceiver);
-            unregisterReceiver(unlockReceiver);
-            Log.i(TAG, "Unregistered overlayControlReceiver");
-        } catch (Exception ignored) {}
-        super.onDestroy();
     }
 
 }
