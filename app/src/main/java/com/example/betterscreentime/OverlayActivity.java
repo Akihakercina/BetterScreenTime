@@ -25,6 +25,7 @@ public class OverlayActivity extends AppCompatActivity {
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
     private boolean answeredCorrectly = false;
+    private boolean gaveUp = false; // NEW: authorizes closing without a correct answer
     private String targetPkg;
 
     // UI
@@ -32,6 +33,7 @@ public class OverlayActivity extends AppCompatActivity {
     private EditText answerInput;
     private TextView feedbackText;
     private Button submitButton;
+    private Button giveUpButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -53,14 +55,14 @@ public class OverlayActivity extends AppCompatActivity {
 
         // Read extras
         targetPkg = getIntent().getStringExtra("target_pkg");
-        answeredCorrectly = false;
 
         // Disable Back while overlay active
         OnBackPressedCallback callback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 // blocked while overlay is active
-                Log.i(TAG, "Back pressed but blocked (answeredCorrectly=" + answeredCorrectly + ")");
+                Log.i(TAG, "Back pressed but blocked (answeredCorrectly=" + answeredCorrectly
+                        + ", gaveUp=" + gaveUp + ")");
             }
         };
         getOnBackPressedDispatcher().addCallback(this, callback);
@@ -70,12 +72,14 @@ public class OverlayActivity extends AppCompatActivity {
         answerInput = findViewById(R.id.answerInput);
         feedbackText = findViewById(R.id.feedbackText);
         submitButton = findViewById(R.id.submitButton);
+        giveUpButton = findViewById(R.id.giveUpButton);
 
         if (submitButton == null || answerInput == null || questionText == null) {
             Log.e(TAG, "One or more views are null — check activity_overlay.xml ids");
         }
 
         submitButton.setOnClickListener(v -> checkAnswer());
+        giveUpButton.setOnClickListener(v -> giveUp());
         answerInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
                 checkAnswer();
@@ -135,8 +139,8 @@ public class OverlayActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
-        Log.i(TAG, "onPause; answeredCorrectly=" + answeredCorrectly);
-        if (!answeredCorrectly) {
+        Log.i(TAG, "onPause; answeredCorrectly=" + answeredCorrectly + ", gaveUp=" + gaveUp);
+        if (!answeredCorrectly && !gaveUp) {
             uiHandler.removeCallbacks(bringBackRunnable);
             uiHandler.postDelayed(bringBackRunnable, 150);
         }
@@ -145,31 +149,72 @@ public class OverlayActivity extends AppCompatActivity {
     @Override
     public void onUserLeaveHint() {
         super.onUserLeaveHint();
-        Log.i(TAG, "onUserLeaveHint; answeredCorrectly=" + answeredCorrectly);
-        if (!answeredCorrectly) {
+        Log.i(TAG, "onUserLeaveHint; answeredCorrectly=" + answeredCorrectly + ", gaveUp=" + gaveUp);
+        if (!answeredCorrectly && !gaveUp) {
             uiHandler.removeCallbacks(bringBackRunnable);
             uiHandler.postDelayed(bringBackRunnable, 150);
         }
+    }
+
+    /**
+     * User opted out of the challenge. Unpin, close the overlay, and send the user
+     * to the home screen instead of into the target app. No cooldown is recorded,
+     * so the same challenge will trigger again next time the user opens the target app.
+     */
+    private void giveUp() {
+        Log.i(TAG, "User gave up on challenge for " + targetPkg);
+
+        // 1) mark as authorized to close, and cancel any pending re-pin/relaunch
+        gaveUp = true;
+        uiHandler.removeCallbacks(bringBackRunnable);
+
+        // 2) clear overlay-shown state immediately
+        OverlayState.setShown(false);
+
+        // 3) unpin (safe even if not currently pinned)
+        try {
+            stopLockTask();
+            Log.i(TAG, "stopLockTask called from giveUp");
+        } catch (Exception e) {
+            Log.w(TAG, "stopLockTask failed on giveUp", e);
+        }
+
+        // 4) Android won't let us force-close another app's activity, so instead we
+        //    send the user to the home screen, which removes the target app from
+        //    the foreground — the practical equivalent for this use case.
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(home);
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to launch home screen from giveUp", e);
+        }
+
+        // 5) close the overlay
+        finish();
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
         OverlayState.setShown(false);
-        Log.i(TAG, "onDestroy cleared OverlayState; answeredCorrectly=" + answeredCorrectly);
+        Log.i(TAG, "onDestroy cleared OverlayState; answeredCorrectly=" + answeredCorrectly
+                + ", gaveUp=" + gaveUp);
     }
 
     @Override
     public void finish() {
-        if (!answeredCorrectly) {
-            Log.i(TAG, "finish() blocked because challenge not answered");
+        if (!answeredCorrectly && !gaveUp) {
+            Log.i(TAG, "finish() blocked because challenge not answered and user didn't give up");
             return;
         }
-        // stop lock task if active
+
         try {
             stopLockTask();
-            Log.i(TAG, "stopLockTask() called");
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
+
         super.finish();
     }
 
@@ -221,6 +266,7 @@ public class OverlayActivity extends AppCompatActivity {
         // 5) if no keyguard callback path, launch target and finish now
         launchTargetAndFinish();
     }
+
     private void launchTargetAndFinish() {
         // 6) attempt to bring the target app to foreground
         try {
@@ -252,7 +298,8 @@ public class OverlayActivity extends AppCompatActivity {
 
     // Bring overlay back to front (best-effort fallback)
     private void bringToFrontIfNeeded() {
-        if (answeredCorrectly) return;
+        if (answeredCorrectly || gaveUp)
+            return;
         Log.i(TAG, "bringToFrontIfNeeded: relaunching overlay");
         try {
             Intent intent = new Intent(this, OverlayActivity.class);
@@ -265,6 +312,7 @@ public class OverlayActivity extends AppCompatActivity {
             Log.e(TAG, "Failed to bring overlay to front", e);
         }
     }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -275,12 +323,16 @@ public class OverlayActivity extends AppCompatActivity {
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_FULLSCREEN);
 
-        // Attempt to pin the activity (safe to call even if already pinned)
-        try {
-            startLockTask();
-            Log.i("OverlayActivity", "startLockTask called to re-pin");
-        } catch (Exception e) {
-            Log.w("OverlayActivity", "startLockTask failed", e);
+        // Attempt to pin the activity (safe to call even if already pinned).
+        // Skip if the user has already given up or answered — avoids re-pinning
+        // during the brief window while finish()/home-intent are taking effect.
+        if (!answeredCorrectly && !gaveUp) {
+            try {
+                startLockTask();
+                Log.i(TAG, "startLockTask called to re-pin");
+            } catch (Exception e) {
+                Log.w(TAG, "startLockTask failed", e);
+            }
         }
     }
 
