@@ -30,7 +30,9 @@ public class OverlayActivity extends AppCompatActivity {
 
     // UI
     private TextView questionText;
-    private EditText answerInput;
+    private EditText inputX;
+    private EditText inputY;
+    private EditText inputZ;
     private TextView feedbackText;
     private Button submitButton;
     private Button giveUpButton;
@@ -69,24 +71,19 @@ public class OverlayActivity extends AppCompatActivity {
 
         // Wire UI (ensure IDs match activity_overlay.xml)
         questionText = findViewById(R.id.questionText);
-        answerInput = findViewById(R.id.answerInput);
+        inputX = findViewById(R.id.inputX);
+        inputY = findViewById(R.id.inputY);
+        inputZ = findViewById(R.id.inputZ);
         feedbackText = findViewById(R.id.feedbackText);
         submitButton = findViewById(R.id.submitButton);
         giveUpButton = findViewById(R.id.giveUpButton);
 
-        if (submitButton == null || answerInput == null || questionText == null) {
+        if (submitButton == null || inputX == null || inputY == null || inputZ == null || questionText == null) {
             Log.e(TAG, "One or more views are null — check activity_overlay.xml ids");
         }
 
         submitButton.setOnClickListener(v -> checkAnswer());
         giveUpButton.setOnClickListener(v -> giveUp());
-        answerInput.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
-                checkAnswer();
-                return true;
-            }
-            return false;
-        });
 
         // Consume touches on root and call performClick for accessibility
         View root = findViewById(R.id.overlay_root);
@@ -338,22 +335,50 @@ public class OverlayActivity extends AppCompatActivity {
 
 
     // --- Example simple challenge logic (replace with your real logic) ---
-    private int expectedAnswer = 0;
+    private int expectedX = 0;
+    private int expectedY = 0;
+    private int expectedZ = 0;
     private void generateMathQuestion() {
-        int a = 2 + (int)(Math.random() * 8);
-        int b = 1 + (int)(Math.random() * 8);
-        expectedAnswer = a + b;
-        if (questionText != null) questionText.setText("What is " + a + " + " + b + " ?");
+        int x,y,z;
+        int x1,x2,x3;
+        int y1,y2,y3;
+        int z1,z2,z3;
+        x=(int)(Math.random()*40)-20;
+        y=(int)(Math.random()*40)-20;
+        z=(int)(Math.random()*40)-20;
+        expectedX=x;
+        expectedY=y;
+        expectedZ=z;
+        x1=(int)(Math.random()*40)-20;
+        y1=(int)(Math.random()*40)-20;
+        z1=(int)(Math.random()*40)-20;
+        x2=(int)(Math.random()*40)-20;
+        y2=(int)(Math.random()*40)-20;
+        z2=(int)(Math.random()*40)-20;
+        x3=(int)(Math.random()*40)-20;
+        y3=(int)(Math.random()*40)-20;
+        z3=(int)(Math.random()*40)-20;
+        int rez1=x1*x+y1*y+z1*z;
+        int rez2=x2*x+y2*y+z2*z;
+        int rez3=x3*x+y3*y+z3*z;
+        if (questionText != null) questionText.setText("%dx+(%d)y+(%d)z=%d\n%dx+(%d)y+(%d)z=%d\n%dx+(%d)y+(%d)z=%d".formatted(x1,y1,z1,rez1,x2,y2,z2,rez2,x3,y3,z3,rez3));
         if (feedbackText != null) feedbackText.setText("");
-        if (answerInput != null) answerInput.setText("");
+        if (inputX != null) inputX.setText("");
+        if (inputY != null) inputY.setText("");
+        if (inputZ != null) inputZ.setText("");
+        Log.i("RESENJE",x+","+y+","+z);
     }
 
     private void checkAnswer() {
-        if (answerInput == null) return;
-        String s = answerInput.getText().toString().trim();
+        if (inputX == null || inputY==null || inputZ==null) return;
+        String sx = inputX.getText().toString().trim();
+        String sy = inputY.getText().toString().trim();
+        String sz = inputZ.getText().toString().trim();
         try {
-            int v = Integer.parseInt(s);
-            if (v == expectedAnswer) {
+            int vx = Integer.parseInt(sx);
+            int vy = Integer.parseInt(sy);
+            int vz = Integer.parseInt(sz);
+            if (vx == expectedX && vy == expectedY && vz == expectedZ) {
                 if (feedbackText != null) feedbackText.setText("Correct");
                 onCorrectAnswer();
             } else {
