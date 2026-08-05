@@ -1,5 +1,6 @@
 package com.example.betterscreentime;
 
+import android.annotation.SuppressLint;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
@@ -338,6 +339,7 @@ public class OverlayActivity extends AppCompatActivity {
     private int expectedX = 0;
     private int expectedY = 0;
     private int expectedZ = 0;
+    @SuppressLint("NewApi")
     private void generateMathQuestion() {
         int x,y,z;
         int x1,x2,x3;
