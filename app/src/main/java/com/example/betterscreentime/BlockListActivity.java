@@ -73,10 +73,7 @@ public class BlockListActivity extends AppCompatActivity {
         save.setOnClickListener(v -> {
             saveBlockedSet();
             finish(); // close settings
-            finish();
         });
-
-        // No immediate prompt here; permission check is handled in onResume with debounce/guards.
     }
 
     @Override
@@ -156,7 +153,7 @@ public class BlockListActivity extends AppCompatActivity {
                 if (now - last > PROMPT_COOLDOWN_MS) {
                     Log.i(TAG, "Accessibility not enabled — showing enable dialog");
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong("last_a11y_prompt", now).apply();
-                    showEnableAccessibilityDialog(this);
+                    //showEnableAccessibilityDialog(this);
                 } else {
                     Log.i(TAG, "Skipping accessibility prompt due to cooldown");
                 }

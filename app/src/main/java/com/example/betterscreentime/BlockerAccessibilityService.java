@@ -12,6 +12,7 @@ import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.time.LocalTime;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
@@ -31,6 +32,22 @@ public class BlockerAccessibilityService extends AccessibilityService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean recentlyRePinned = false;
     private final Runnable repinRunnable = this::attemptRePin;
+
+    private static LocalTime ACTIVE_START = FocusTime.strtTime;
+    private static LocalTime ACTIVE_END = FocusTime.enTime;
+
+    private boolean isWithinActiveWindow() {
+        LocalTime now = LocalTime.now();
+        ACTIVE_START=FocusTime.strtTime;
+        ACTIVE_END = FocusTime.enTime;
+        if (ACTIVE_START.isBefore(ACTIVE_END)) {
+            // Normal case: window doesn't cross midnight (e.g. 00:00–22:00)
+            return !now.isBefore(ACTIVE_START) && now.isBefore(ACTIVE_END);
+        } else {
+            // Wrap-around case: window crosses midnight (e.g. 22:00–06:00)
+            return !now.isBefore(ACTIVE_START) || now.isBefore(ACTIVE_END);
+        }
+    }
     public static boolean isAccessibilityServiceEnabled(Context context, Class<?> serviceClass) {
         final String enabledServices = Settings.Secure.getString(
                 context.getContentResolver(),
@@ -127,7 +144,11 @@ public class BlockerAccessibilityService extends AccessibilityService {
             Log.i(TAG, "Cooldown active for " + pkg + " remaining=" + (COOLDOWN_MS - (now - lastDismiss)) + "ms");
             return;
         }
-
+        if (!isWithinActiveWindow()) {
+            Log.i(TAG, "Outside active blocking window (" + ACTIVE_START + "–" + ACTIVE_END + ") — skipping for " + pkg);
+            Log.i(TAG, "(" + FocusTime.strtTime + "–" + FocusTime.enTime + ") — skipping for " + pkg);
+            return;
+        }
         // 6) Load blocked set and verify
         Set<String> blocked = loadBlockedSet();
         if (!blocked.contains(pkg)) {

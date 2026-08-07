@@ -1,0 +1,112 @@
+package com.example.betterscreentime;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.os.Build;
+import android.os.IBinder;
+import android.util.Log;
+
+import androidx.annotation.Nullable;
+import androidx.core.app.NotificationCompat;
+
+public class MonitorService extends Service {
+    private static final String TAG = "MonitorService";
+    private static final String CHANNEL_ID = "monitor_service_channel";
+    private static final int NOTIFICATION_ID = 1001;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createNotificationChannelIfNeeded();
+        Log.i(TAG, "MonitorService onCreate");
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        Log.i(TAG, "MonitorService onStartCommand");
+
+        // Must call startForeground() quickly (within a few seconds) after
+        // starting, or Android will kill the service and throw an ANR-like error.
+        startForeground(NOTIFICATION_ID, buildPersistentNotification());
+
+        // START_STICKY: if Android kills this service's process (e.g. low memory),
+        // recreate the service and call onStartCommand() again with a null intent,
+        // rather than not recreating it at all.
+        return START_STICKY;
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        super.onTaskRemoved(rootIntent);
+        Log.i(TAG, "onTaskRemoved: app swiped from Recents — restarting MonitorService");
+
+        // Immediately restart ourselves. This runs before the process is
+        // actually torn down, so we can beat the kill with a fresh start.
+        Intent restartIntent = new Intent(getApplicationContext(), MonitorService.class);
+        restartIntent.setPackage(getPackageName());
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getApplicationContext().startForegroundService(restartIntent);
+        } else {
+            getApplicationContext().startService(restartIntent);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        Log.i(TAG, "MonitorService onDestroy");
+    }
+
+    @Nullable
+    @Override
+    public IBinder onBind(Intent intent) {
+        // Not a bound service — nothing to return.
+        return null;
+    }
+
+    private void createNotificationChannelIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID,
+                    "Screen Time Monitor",
+                    NotificationManager.IMPORTANCE_MIN // low visual priority, no sound/vibration
+            );
+            channel.setDescription("Keeps app blocking active in the background");
+            channel.setShowBadge(false);
+
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) {
+                manager.createNotificationChannel(channel);
+            }
+        }
+    }
+
+    private Notification buildPersistentNotification() {
+        // Tapping the notification opens your main activity.
+        // Replace MainActivity.class with whatever your actual launcher activity is.
+        Intent tapIntent = new Intent(this, MainActivity.class);
+        tapIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+
+        int pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            pendingIntentFlags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+
+        PendingIntent pendingIntent = PendingIntent.getActivity(
+                this, 0, tapIntent, pendingIntentFlags);
+
+        return new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle("Screen Time is active")
+                .setContentText("Tap to open Better Screen Time")
+                .setSmallIcon(android.R.drawable.ic_lock_idle_lock) // replace with your app icon
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setOngoing(true) // makes it non-dismissable by swipe
+                .setContentIntent(pendingIntent)
+                .build();
+    }
+}
