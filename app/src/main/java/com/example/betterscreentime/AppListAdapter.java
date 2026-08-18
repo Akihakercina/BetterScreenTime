@@ -16,15 +16,20 @@ public class AppListAdapter extends RecyclerView.Adapter<AppListAdapter.VH> {
     public interface OnCheckedChange {
         void onChecked(String packageName, boolean checked);
     }
+    public interface OnUnblockRequested {
+        void onUnblockRequested(String packageName);
+    }
 
     private final List<AppInfo> apps;
     private final Set<String> checkedSet;
     private final OnCheckedChange listener;
+    private final OnUnblockRequested unblockListener;
 
-    public AppListAdapter(List<AppInfo> apps, Set<String> checkedSet, OnCheckedChange listener) {
+    public AppListAdapter(List<AppInfo> apps, Set<String> checkedSet, OnCheckedChange listener, OnUnblockRequested unblockListener) {
         this.apps = apps;
         this.checkedSet = checkedSet;
         this.listener = listener;
+        this.unblockListener = unblockListener;
     }
 
     @NonNull
@@ -44,7 +49,19 @@ public class AppListAdapter extends RecyclerView.Adapter<AppListAdapter.VH> {
         boolean checked = checkedSet.contains(app.packageName);
         holder.checkbox.setChecked(checked);
         holder.checkbox.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            listener.onChecked(app.packageName, isChecked);
+            if (isChecked) {
+                // Checking the box = blocking the app. No challenge needed.
+                listener.onChecked(app.packageName, true);
+                return;
+            }
+
+            // Unchecking = trying to unblock. Revert immediately and gate
+            // the real change behind the panel challenge.
+            buttonView.setOnCheckedChangeListener(null);
+            buttonView.setChecked(true);
+            onBindViewHolder(holder, position); // re-wires checkbox + click listeners cleanly
+
+            unblockListener.onUnblockRequested(app.packageName);
         });
         holder.itemView.setOnClickListener(v -> {
             boolean newState = !holder.checkbox.isChecked();

@@ -18,6 +18,11 @@ import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -41,6 +46,17 @@ public class BlockListActivity extends AppCompatActivity {
     private Set<String> blockedSet;
     private List<AppInfo> apps;
     private AppListAdapter adapter;
+    private LinearLayout unblockPanel;
+    private TextView panelTaskLabel;
+    private TextView panelEquations;
+    private EditText panelInputX, panelInputY, panelInputZ;
+    private TextView panelFeedback;
+    private Button panelSubmitButton;
+    private Button panelGiveUpButton;
+    private static final int TOTAL_TASKS = 5;
+    private String pendingUnblockPackage;
+    private int taskIndex;
+
 
     public static boolean isAccessibilityServiceEnabled(Context context, Class<?> serviceClass) {
         final String enabledServices = Settings.Secure.getString(
@@ -55,7 +71,18 @@ public class BlockListActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_block_list);
-
+        unblockPanel=findViewById(R.id.taskPanel);
+        panelTaskLabel=findViewById(R.id.taskLabel);
+        panelInputX=findViewById(R.id.inputX);
+        panelInputY=findViewById(R.id.inputY);
+        panelInputZ=findViewById(R.id.inputZ);
+        panelFeedback=findViewById(R.id.feedbackText);
+        panelEquations=findViewById(R.id.questionText);
+        panelSubmitButton=findViewById(R.id.submitButton);
+        panelGiveUpButton=findViewById(R.id.giveUpButton);
+        panelSubmitButton.setOnClickListener(v->checkAnswer());
+        panelGiveUpButton.setOnClickListener(v->giveUpUnblockChallenge());
+        unblockPanel.setVisibility(View.GONE);
         blockedSet = new HashSet<>(getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getStringSet(KEY_BLOCKED, new HashSet<>()));
 
@@ -64,9 +91,10 @@ public class BlockListActivity extends AppCompatActivity {
         RecyclerView recycler = findViewById(R.id.recycler);
         recycler.setLayoutManager(new LinearLayoutManager(this));
         adapter = new AppListAdapter(apps, blockedSet, (packageName, checked) -> {
-            if (checked) blockedSet.add(packageName);
-            else blockedSet.remove(packageName);
-        });
+            blockedSet.add(packageName);
+        },
+        this::startUnblockChallenge
+        );
         recycler.setAdapter(adapter);
 
         Button save = findViewById(R.id.saveButton);
@@ -76,6 +104,107 @@ public class BlockListActivity extends AppCompatActivity {
         });
     }
 
+    private void startUnblockChallenge(String packageName) {
+        pendingUnblockPackage = packageName;
+        taskIndex = 0;
+        unblockPanel.setVisibility(View.VISIBLE);
+        generateMathQuestion();
+    }
+    private int expectedX = 0;
+    private int expectedY = 0;
+    private int expectedZ = 0;
+    private String task;
+    private void generateMathQuestion() {
+        task="";
+        panelTaskLabel.setText(String.valueOf(taskIndex + 1) + "/" + TOTAL_TASKS);
+        int x,y,z;
+        int x1,x2,x3;
+        int y1,y2,y3;
+        int z1,z2,z3;
+        x=(int)(Math.random()*40)-20;
+        y=(int)(Math.random()*40)-20;
+        z=(int)(Math.random()*40)-20;
+        expectedX=x;
+        expectedY=y;
+        expectedZ=z;
+        x1=(int)(Math.random()*40)-20;
+        if (x1 !=0) task+=x1+"x";
+        y1=(int)(Math.random()*40)-20;
+        if (y1>0) task+="+"+y1+"y";
+        else if (y1<0) task+=y1+"y";
+        z1=(int)(Math.random()*40)-20;
+        if (z1>0) task+="+"+z1+"z";
+        else if (z1<0) task+=z1+"z";
+        int rez1=x1*x+y1*y+z1*z;
+        task+="="+rez1+"\n";
+        x2=(int)(Math.random()*40)-20;
+        if (x2 !=0)  task+=x2+"x";
+        y2=(int)(Math.random()*40)-20;
+        if (y2>0) task+="+"+y2+"y";
+        else if (y2<0) task+=y2+"y";
+        z2=(int)(Math.random()*40)-20;
+        if (z2>0) task+="+"+z2+"z";
+        else if (z2<0) task+=z2+"z";
+        int rez2=x2*x+y2*y+z2*z;
+        task+="="+rez2+"\n";
+        x3=(int)(Math.random()*40)-20;
+        if (x3 !=0)task+=x3+"x";
+        y3=(int)(Math.random()*40)-20;
+        if (y3>0) task+="+"+y3+"y";
+        else if (y3<0) task+=y3+"y";
+        z3=(int)(Math.random()*40)-20;
+        if (z3>0) task+="+"+z3+"z";
+        else if (z3<0) task+=z3+"z";
+        int rez3=x3*x+y3*y+z3*z;
+        task+="="+rez3+"\n";
+        if (panelEquations != null) panelEquations.setText(task);
+        if (panelFeedback != null) panelFeedback.setText("");
+        if (panelInputX != null) panelInputX.setText("");
+        if (panelInputY != null) panelInputY.setText("");
+        if (panelInputZ != null) panelInputZ.setText("");
+        Log.i("RESENJE",x+","+y+","+z);
+    }
+    private void checkAnswer() {
+        if (panelInputX == null || panelInputY==null || panelInputZ==null) return;
+        String sx = panelInputX.getText().toString().trim();
+        String sy = panelInputY.getText().toString().trim();
+        String sz = panelInputZ.getText().toString().trim();
+        try {
+            int vx = Integer.parseInt(sx);
+            int vy = Integer.parseInt(sy);
+            int vz = Integer.parseInt(sz);
+            if (vx == expectedX && vy == expectedY && vz == expectedZ) {
+                if (panelFeedback != null) panelFeedback.setText("Correct");
+                taskIndex++;
+
+                if (taskIndex >= TOTAL_TASKS) {
+                    onUnblockChallengeSolved();
+                } else {
+                    generateMathQuestion();
+                }
+            } else {
+                if (panelFeedback != null) panelFeedback.setText("Wrong, try again");
+            }
+        } catch (NumberFormatException e) {
+            if (panelFeedback != null) panelFeedback.setText("Enter a number");
+        }
+    }
+    private void onUnblockChallengeSolved() {
+        blockedSet.remove(pendingUnblockPackage);
+        // persist to SharedPreferences here
+
+        unblockPanel.setVisibility(View.GONE);
+        pendingUnblockPackage = null;
+        adapter.notifyDataSetChanged();
+    }
+
+    private void giveUpUnblockChallenge() {
+        // checkedSet was never touched, so nothing to undo — just hide the panel
+        // and let the row re-bind to its (still-checked) true state.
+        unblockPanel.setVisibility(View.GONE);
+        pendingUnblockPackage = null;
+        adapter.notifyDataSetChanged();
+    }
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
