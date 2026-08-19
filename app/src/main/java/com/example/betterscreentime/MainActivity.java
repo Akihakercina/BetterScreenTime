@@ -1,8 +1,10 @@
 package com.example.betterscreentime;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
@@ -34,6 +36,25 @@ public class MainActivity extends AppCompatActivity {
                 // it just won't be able to display the persistent notification.
                 startMonitorService();
             });
+    private final ActivityResultLauncher<Intent> vpnConsentLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == Activity.RESULT_OK) {
+                    startService(new Intent(this, BlockVpnService.class));
+                } else {
+                    Log.w("VPN Service", "User declined VPN permission — website blocking inactive");
+                }
+            });
+
+    private void startWebsiteBlocking() {
+        Intent consentIntent = VpnService.prepare(this);
+        if (consentIntent != null) {
+            // First time, or permission was revoked — show the system consent dialog
+            vpnConsentLauncher.launch(consentIntent);
+        } else {
+            // Already consented previously — just start
+            startService(new Intent(this, BlockVpnService.class));
+        }
+    }
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -56,7 +77,7 @@ public class MainActivity extends AppCompatActivity {
             // notifications just work once the manifest permission is declared.
             startMonitorService();
         }
-
+        startWebsiteBlocking();
         app_list=findViewById(R.id.app_list);
         focus_time=findViewById(R.id.focus_time);
         app_list.setOnClickListener(v-> startActivity(new Intent(MainActivity.this, BlockListActivity.class)));
