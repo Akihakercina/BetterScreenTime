@@ -38,7 +38,9 @@
         android:gravity="center"
         android:orientation="vertical"
         android:padding="24dp"
-        tools:visibility="visible">
+        tools:visibility="visible"
+        android:clickable="true"
+        android:focusable="true">
 
         <TextView
             android:id="@+id/taskLabel"

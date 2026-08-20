@@ -53,6 +53,7 @@ public class BlockListActivity extends AppCompatActivity {
     private TextView panelFeedback;
     private Button panelSubmitButton;
     private Button panelGiveUpButton;
+    private RecyclerView recycler;
     private static final int TOTAL_TASKS = 5;
     private String pendingUnblockPackage;
     private int taskIndex;
@@ -88,7 +89,7 @@ public class BlockListActivity extends AppCompatActivity {
 
         apps = loadAllInstalledApps();
 
-        RecyclerView recycler = findViewById(R.id.recycler);
+        recycler = findViewById(R.id.recycler);
         recycler.setLayoutManager(new LinearLayoutManager(this));
         adapter = new AppListAdapter(apps, blockedSet, (packageName, checked) -> {
             blockedSet.add(packageName);
@@ -108,6 +109,7 @@ public class BlockListActivity extends AppCompatActivity {
         pendingUnblockPackage = packageName;
         taskIndex = 0;
         unblockPanel.setVisibility(View.VISIBLE);
+        recycler.setEnabled(false);
         generateMathQuestion();
     }
     private int expectedX = 0;
@@ -212,6 +214,7 @@ public class BlockListActivity extends AppCompatActivity {
         // persist to SharedPreferences here
 
         unblockPanel.setVisibility(View.GONE);
+        recycler.setEnabled(true);
         pendingUnblockPackage = null;
         adapter.notifyDataSetChanged();
     }
@@ -220,6 +223,7 @@ public class BlockListActivity extends AppCompatActivity {
         // checkedSet was never touched, so nothing to undo — just hide the panel
         // and let the row re-bind to its (still-checked) true state.
         unblockPanel.setVisibility(View.GONE);
+        recycler.setEnabled(true);
         pendingUnblockPackage = null;
         adapter.notifyDataSetChanged();
     }
