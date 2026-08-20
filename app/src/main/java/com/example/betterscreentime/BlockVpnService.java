@@ -3,6 +3,7 @@ package com.example.betterscreentime;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.VpnService;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
@@ -32,6 +33,35 @@ public class BlockVpnService extends VpnService {
         BLOCKED_DOMAINS.add("youtubei.googleapis.com");
         BLOCKED_DOMAINS.add("instagram.com");
         BLOCKED_DOMAINS.add("reddit.com");
+        BLOCKED_DOMAINS.add("tiktok.com");
+        BLOCKED_DOMAINS.add("x.com");
+        BLOCKED_DOMAINS.add("facebook.com");
+        BLOCKED_DOMAINS.add("threads.com");
+    }
+    private static final Set<String> ALWAYS_BLOCKED_DOMAINS = new HashSet<>();
+    static {
+        ALWAYS_BLOCKED_DOMAINS.add("pornhub.com");
+        ALWAYS_BLOCKED_DOMAINS.add("xvideos.com");
+        ALWAYS_BLOCKED_DOMAINS.add("ixxx.com");
+        ALWAYS_BLOCKED_DOMAINS.add("xhaccess.com");
+        ALWAYS_BLOCKED_DOMAINS.add("tube8.com");
+        ALWAYS_BLOCKED_DOMAINS.add("eporner.com");
+        ALWAYS_BLOCKED_DOMAINS.add("youjizz.com");
+        ALWAYS_BLOCKED_DOMAINS.add("balkanjizz.com");
+        ALWAYS_BLOCKED_DOMAINS.add("spankbang.com");
+        ALWAYS_BLOCKED_DOMAINS.add("qorno.com");
+        ALWAYS_BLOCKED_DOMAINS.add("redtube.com");
+        ALWAYS_BLOCKED_DOMAINS.add("rule34video.com");
+        ALWAYS_BLOCKED_DOMAINS.add("noodlemagazine.com");
+        ALWAYS_BLOCKED_DOMAINS.add("pimpbunny.com");
+        ALWAYS_BLOCKED_DOMAINS.add("xnxx.com");
+        ALWAYS_BLOCKED_DOMAINS.add("fuq.com");
+        ALWAYS_BLOCKED_DOMAINS.add("thepornjoy.com");
+        ALWAYS_BLOCKED_DOMAINS.add("erome.com");
+        ALWAYS_BLOCKED_DOMAINS.add("redgifs.com");
+        ALWAYS_BLOCKED_DOMAINS.add("youporn.com");
+        ALWAYS_BLOCKED_DOMAINS.add("rule34.xxx");
+        ALWAYS_BLOCKED_DOMAINS.add("beeg.xxx");
     }
 
     private static final String VPN_ADDRESS = "10.0.0.2";
@@ -77,17 +107,35 @@ public class BlockVpnService extends VpnService {
         }
         return START_STICKY;
     }
-
+    private static final String[] BROWSER_PACKAGES = {
+            "com.android.chrome",
+            "org.mozilla.firefox",
+            "com.opera.browser",
+            "com.opera.browser.beta",
+            "com.brave.browser",
+            "com.sec.android.app.sbrowser",   // Samsung Internet
+            "com.mi.globalbrowser",           // Mi Browser (global)
+            "com.miui.globalbrowser",         // Mi Browser (some regions/older MIUI)
+            "com.android.browser",            // AOSP/legacy default browser
+            "com.microsoft.emmx",             // Edge
+            "com.duckduckgo.mobile.android"
+    };
     private void establishVpn() {
         Builder builder = new Builder();
         builder.setSession("Website Blocker");
         builder.addAddress(VPN_ADDRESS, 24);
 
-        // Only route traffic addressed to our fake DNS server through the tun —
-        // NOT addRoute("0.0.0.0", 0). This is what keeps normal web traffic
-        // flowing normally while only DNS resolution passes through us.
         builder.addDnsServer(FAKE_DNS_SERVER);
         builder.addRoute(FAKE_DNS_SERVER, 32);
+
+        for (String pkg : BROWSER_PACKAGES) {
+            try {
+                builder.addAllowedApplication(pkg);
+            } catch (PackageManager.NameNotFoundException e) {
+                // Browser not installed on this device — safe to skip
+                Log.i(TAG, "Skipping not-installed browser package: " + pkg);
+            }
+        }
 
         vpnInterface = builder.establish();
         if (vpnInterface == null) {
@@ -170,9 +218,16 @@ public class BlockVpnService extends VpnService {
 
     /** Exact match or any subdomain of a blocked domain (e.g. "m.example.com" for "example.com"). */
     private boolean isBlocked(String domain) {
+        String d = domain.toLowerCase();
+        for (String blocked : ALWAYS_BLOCKED_DOMAINS) {
+            if (d.endsWith("." + blocked)) {
+                Log.i("IsBlockedCheck", d + " matched SUFFIX of: " + blocked);
+                return true;
+            }
+        }
+
         if (!isWithinFocusWindow()) return false;
 
-        String d = domain.toLowerCase();
         if (BLOCKED_DOMAINS.contains(d)) {
             Log.i("IsBlockedCheck", d + " matched EXACT entry");
             return true;
