@@ -1,6 +1,7 @@
 package com.example.betterscreentime;
 
 import android.app.TimePickerDialog;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
@@ -37,6 +38,12 @@ public class FocusTime extends AppCompatActivity {
     private LocalTime currTime=LocalTime.of(0,0);
     private boolean isSTime;
     private static final int TOTAL_TASKS = 3;
+    private static final String PREFS_NAME = "focus_time_prefs";
+    private static final String KEY_START_MINUTES = "focus_start_minutes";
+    private static final String KEY_END_MINUTES = "focus_end_minutes";
+    private static final String KEY_HAS_SAVED = "focus_has_saved_once";
+
+    private Button saveButton;
     private int taskIndex;
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -74,7 +81,7 @@ public class FocusTime extends AppCompatActivity {
                     (view, hourOfDay, minute) -> {
                         Duration duration1=Duration.between(LocalTime.of(hourOfDay,minute),enTime);
                         Duration duration2=Duration.between(strtTime,enTime);
-                        if (!duration1.minus(duration2).isNegative())
+                        if (!duration1.minus(duration2).isNegative() || !hasSavedBefore())
                         {
                             String formattedTime = String.format("%02d:%02d - %02d:%02d", hourOfDay, minute, enTime.getHour(),enTime.getMinute());
                             strtTime=LocalTime.of(hourOfDay,minute);
@@ -102,7 +109,7 @@ public class FocusTime extends AppCompatActivity {
                     (view, hourOfDay, minute) -> {
                         Duration duration1=Duration.between(strtTime,LocalTime.of(hourOfDay,minute));
                         Duration duration2=Duration.between(strtTime,enTime);
-                        if (!duration1.minus(duration2).isNegative())
+                        if (!duration1.minus(duration2).isNegative() || !hasSavedBefore())
                         {
                             String formattedTime = String.format("%02d:%02d - %02d:%02d", strtTime.getHour(),strtTime.getMinute(), hourOfDay, minute);
                             enTime=LocalTime.of(hourOfDay,minute);
@@ -119,6 +126,12 @@ public class FocusTime extends AppCompatActivity {
                     }, currentHour, currentMinute, true);
 
             timePickerDialog.show();
+        });
+        saveButton = findViewById(R.id.saveButton);
+        loadPersistedTimes();
+        saveButton.setOnClickListener(v -> {
+            saveTimespan();
+            finish(); // or remove this if you'd rather stay on the screen after saving
         });
     }
     @Override
@@ -241,5 +254,26 @@ public class FocusTime extends AppCompatActivity {
             if (panelFeedback != null) panelFeedback.setText("Enter a number");
         }
     }
+    private void loadPersistedTimes() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        if (prefs.getBoolean(KEY_HAS_SAVED, false)) {
+            int startMinutes = prefs.getInt(KEY_START_MINUTES, strtTime.getHour() * 60 + strtTime.getMinute());
+            int endMinutes = prefs.getInt(KEY_END_MINUTES, enTime.getHour() * 60 + enTime.getMinute());
+            strtTime = LocalTime.of(startMinutes / 60, startMinutes % 60);
+            enTime = LocalTime.of(endMinutes / 60, endMinutes % 60);
+        }
+    }
 
+    private void saveTimespan() {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_START_MINUTES, strtTime.getHour() * 60 + strtTime.getMinute())
+                .putInt(KEY_END_MINUTES, enTime.getHour() * 60 + enTime.getMinute())
+                .putBoolean(KEY_HAS_SAVED, true)
+                .apply();
+    }
+
+    private boolean hasSavedBefore() {
+        return getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_HAS_SAVED, false);
+    }
 }

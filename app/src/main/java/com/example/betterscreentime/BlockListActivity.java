@@ -43,7 +43,8 @@ public class BlockListActivity extends AppCompatActivity {
     // Pref key used to mark that we opened Accessibility Settings and are awaiting user action
     private static final String KEY_AWAITING_A11Y = "awaiting_a11y_enable";
 
-    private Set<String> blockedSet;
+    private Set<String> blockedSet;       // live/current state, may include unsaved changes
+    private Set<String> savedBlockedSet;
     private List<AppInfo> apps;
     private AppListAdapter adapter;
     private LinearLayout unblockPanel;
@@ -86,6 +87,7 @@ public class BlockListActivity extends AppCompatActivity {
         unblockPanel.setVisibility(View.GONE);
         blockedSet = new HashSet<>(getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getStringSet(KEY_BLOCKED, new HashSet<>()));
+        savedBlockedSet = new HashSet<>(blockedSet);
 
         apps = loadAllInstalledApps();
 
@@ -101,11 +103,17 @@ public class BlockListActivity extends AppCompatActivity {
         Button save = findViewById(R.id.saveButton);
         save.setOnClickListener(v -> {
             saveBlockedSet();
-            finish(); // close settings
+            savedBlockedSet = new HashSet<>(blockedSet); // new baseline going forward
+            finish();
         });
     }
 
     private void startUnblockChallenge(String packageName) {
+        if (!savedBlockedSet.contains(packageName)) {
+            blockedSet.remove(packageName);
+            adapter.notifyDataSetChanged();
+            return;
+        }
         pendingUnblockPackage = packageName;
         taskIndex = 0;
         unblockPanel.setVisibility(View.VISIBLE);

@@ -74,9 +74,22 @@ public class BlockVpnService extends VpnService {
     private volatile boolean running = false;
 
     private boolean isWithinFocusWindow() {
-        LocalTime start = FocusTime.strtTime;
-        LocalTime end = FocusTime.enTime;
+        SharedPreferences prefs = getSharedPreferences("focus_time_prefs", Context.MODE_PRIVATE);
+        boolean hasSaved = prefs.getBoolean("focus_has_saved_once", false);
+        LocalTime start;
+        LocalTime end;
+        if (!hasSaved) {
+            start = LocalTime.of(0, 0);
+            end = LocalTime.of(22, 0);
+        }
+        else
+        {
+            int startMinutes = prefs.getInt("focus_start_minutes", 0);
+            int endMinutes = prefs.getInt("focus_end_minutes", 22 * 60);
 
+            start = LocalTime.of(startMinutes / 60, startMinutes % 60);
+            end = LocalTime.of(endMinutes / 60, endMinutes % 60);
+        }
         Log.i("PocetakKraj",start+":"+end);
         if (start == null || end == null) {
             // User hasn't set a focus window yet — treat as "nothing configured", don't block
