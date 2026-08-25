@@ -2,4 +2,18 @@
 <resources>
     <string name="app_name">Better screen time</string>
     <string name="accessibility_service_description">Blocks distracting apps and shows a challenge before use.</string>
+    <string name="number_error">Enter a number</string>
+    <string name="wrong_try_again">Wrong, try again</string>
+    <string name="correct">Correct</string>
+    <string name="question_will_appear_here">Question will appear here</string>
+    <string name="give_up">Give up</string>
+    <string name="submit">Submit</string>
+    <string name="z">z</string>
+    <string name="y">y</string>
+    <string name="x">x</string>
+    <string name="enable_device_admin">Enable device admin</string>
+    <string name="better_screen_time">BETTER SCREEN TIME</string>
+    <string name="app_list">APP LIST</string>
+    <string name="focus_time">FOCUS TIME</string>
+    <string name="app_icon">app icon</string>
 </resources>

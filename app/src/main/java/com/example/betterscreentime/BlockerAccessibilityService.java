@@ -35,6 +35,7 @@ public class BlockerAccessibilityService extends AccessibilityService {
 
     private static LocalTime ACTIVE_START = FocusTime.strtTime;
     private static LocalTime ACTIVE_END = FocusTime.enTime;
+    private static final String SETTINGS_PACKAGE = "com.android.settings";
 
     private boolean isWithinActiveWindow() {
         LocalTime now = LocalTime.now();
@@ -68,7 +69,15 @@ public class BlockerAccessibilityService extends AccessibilityService {
         setServiceInfo(info);
         Log.i(TAG, "Accessibility service connected");
     }
-
+    private boolean looksLikeAdminDialogHost(String pkg) {
+        if (pkg == null) return false;
+        String p = pkg.toLowerCase();
+        return p.equals(SETTINGS_PACKAGE)
+                || p.contains("settings")
+                || p.contains("securitycenter")   // MIUI, and similarly-named OEM security apps
+                || p.contains("systemui")
+                || p.contains("permissioncontroller");
+    }
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
@@ -123,7 +132,7 @@ public class BlockerAccessibilityService extends AccessibilityService {
         }
 
         Log.i(TAG, "Evaluating package: " + pkg);
-
+        DeviceAdminDialogState.setVisible(looksLikeAdminDialogHost(pkg));
         // 3) Ignore events from our own package so overlay won't trigger while in-app
         if (pkg.equals(getPackageName())) {
             Log.i(TAG, "Ignoring event from our own package: " + pkg);

@@ -152,7 +152,7 @@ public class FocusTime extends AppCompatActivity {
     private String task;
     private void generateMathQuestion() {
         task="";
-        panelTaskLabel.setText(String.valueOf(taskIndex + 1) + "/" + TOTAL_TASKS);
+        panelTaskLabel.setText(taskIndex + 1 + "/" + TOTAL_TASKS);
         int x,y,z;
         int x1,x2,x3;
         int y1,y2,y3;
@@ -228,7 +228,7 @@ public class FocusTime extends AppCompatActivity {
             int vy = Integer.parseInt(sy);
             int vz = Integer.parseInt(sz);
             if (vx == expectedX && vy == expectedY && vz == expectedZ) {
-                if (panelFeedback != null) panelFeedback.setText("Correct");
+                if (panelFeedback != null) panelFeedback.setText(R.string.correct);
                 taskIndex++;
 
                 if (taskIndex >= TOTAL_TASKS) {
@@ -248,10 +248,10 @@ public class FocusTime extends AppCompatActivity {
                     generateMathQuestion();
                 }
             } else {
-                if (panelFeedback != null) panelFeedback.setText("Wrong, try again");
+                if (panelFeedback != null) panelFeedback.setText(R.string.wrong_try_again);
             }
         } catch (NumberFormatException e) {
-            if (panelFeedback != null) panelFeedback.setText("Enter a number");
+            if (panelFeedback != null) panelFeedback.setText(R.string.number_error);
         }
     }
     private void loadPersistedTimes() {

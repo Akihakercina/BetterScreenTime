@@ -5,9 +5,13 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -17,6 +21,16 @@ public class MonitorService extends Service {
     private static final String TAG = "MonitorService";
     private static final String CHANNEL_ID = "monitor_service_channel";
     private static final int NOTIFICATION_ID = 1001;
+
+    // How often we check device admin status and update the nag notification accordingly.
+    private static final long ADMIN_CHECK_INTERVAL_MS = 5000L;
+
+    // Grace period before the FIRST check runs after the service starts, so it doesn't
+    // compete visually with MainActivity's own initial requestDeviceAdmin() prompt.
+    private static final long INITIAL_CHECK_DELAY_MS = 20000L;
+
+    private final Handler adminCheckHandler = new Handler(Looper.getMainLooper());
+    private final Runnable adminCheckRunnable = this::checkDeviceAdminAndUpdateNag;
 
     @Override
     public void onCreate() {
@@ -33,10 +47,39 @@ public class MonitorService extends Service {
         // starting, or Android will kill the service and throw an ANR-like error.
         startForeground(NOTIFICATION_ID, buildPersistentNotification());
 
+        adminCheckHandler.removeCallbacks(adminCheckRunnable);
+        adminCheckHandler.postDelayed(adminCheckRunnable, INITIAL_CHECK_DELAY_MS);
+
         // START_STICKY: if Android kills this service's process (e.g. low memory),
         // recreate the service and call onStartCommand() again with a null intent,
         // rather than not recreating it at all.
         return START_STICKY;
+    }
+
+    private void checkDeviceAdminAndUpdateNag() {
+        DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+        ComponentName adminComponent = new ComponentName(this, AppDeviceAdminReceiver.class);
+
+        boolean accessibilityEnabled = BlockerAccessibilityService.isAccessibilityServiceEnabled(
+                this, BlockerAccessibilityService.class);
+
+        if (dpm != null && !dpm.isAdminActive(adminComponent)) {
+            if (!accessibilityEnabled) {
+                Log.i(TAG, "Device admin inactive but accessibility not enabled yet — waiting");
+            } else if (!DeviceAdminGateState.isShown()) {
+                Log.i(TAG, "Device admin inactive and gate not currently shown — launching it");
+                Intent intent = new Intent(this, DeviceAdminGateActivity.class);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+                try {
+                    startActivity(intent);
+                } catch (Exception e) {
+                    Log.w(TAG, "Failed to launch device admin gate this cycle", e);
+                }
+            }
+        }
+
+        adminCheckHandler.postDelayed(adminCheckRunnable, ADMIN_CHECK_INTERVAL_MS);
     }
 
     @Override
@@ -59,6 +102,7 @@ public class MonitorService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        adminCheckHandler.removeCallbacks(adminCheckRunnable);
         Log.i(TAG, "MonitorService onDestroy");
     }
 

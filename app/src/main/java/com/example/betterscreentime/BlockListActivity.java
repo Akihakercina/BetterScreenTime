@@ -1,7 +1,5 @@
 package com.example.betterscreentime;
 
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -18,7 +16,6 @@ import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -126,7 +123,7 @@ public class BlockListActivity extends AppCompatActivity {
     private String task;
     private void generateMathQuestion() {
         task="";
-        panelTaskLabel.setText(String.valueOf(taskIndex + 1) + "/" + TOTAL_TASKS);
+        panelTaskLabel.setText(taskIndex + 1 + "/" + TOTAL_TASKS);
         int x,y,z;
         int x1,x2,x3;
         int y1,y2,y3;
@@ -202,7 +199,7 @@ public class BlockListActivity extends AppCompatActivity {
             int vy = Integer.parseInt(sy);
             int vz = Integer.parseInt(sz);
             if (vx == expectedX && vy == expectedY && vz == expectedZ) {
-                if (panelFeedback != null) panelFeedback.setText("Correct");
+                if (panelFeedback != null) panelFeedback.setText(R.string.correct);
                 taskIndex++;
 
                 if (taskIndex >= TOTAL_TASKS) {
@@ -211,10 +208,10 @@ public class BlockListActivity extends AppCompatActivity {
                     generateMathQuestion();
                 }
             } else {
-                if (panelFeedback != null) panelFeedback.setText("Wrong, try again");
+                if (panelFeedback != null) panelFeedback.setText(R.string.wrong_try_again);
             }
         } catch (NumberFormatException e) {
-            if (panelFeedback != null) panelFeedback.setText("Enter a number");
+            if (panelFeedback != null) panelFeedback.setText(R.string.number_error);
         }
     }
     private void onUnblockChallengeSolved() {
@@ -325,37 +322,27 @@ public class BlockListActivity extends AppCompatActivity {
         h.postDelayed(checkRunnable, CHECK_DELAY_MS);
     }
 
-    private void showEnableAccessibilityDialog(Activity activity) {
-        new AlertDialog.Builder(activity)
-                .setTitle("Enable Accessibility")
-                .setMessage("To block apps, please enable the Accessibility service for this app.")
-                .setPositiveButton("Open Settings", (dialog, which) -> {
-                    // Mark that we opened Settings and are awaiting the user to enable the service.
-                    getSharedPreferences(PREFS, MODE_PRIVATE)
-                            .edit()
-                            .putBoolean(KEY_AWAITING_A11Y, true)
-                            .putLong(KEY_AWAITING_A11Y + "_ts", System.currentTimeMillis())
-                            .apply();
 
-                    Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    activity.startActivity(intent);
-                })
-                .setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss())
-                .setCancelable(true)
-                .show();
+    private static final Set<String> ALLOWED_SYSTEM_PACKAGES = new HashSet<>();
+    static {
+        ALLOWED_SYSTEM_PACKAGES.add("com.google.android.youtube");
+        ALLOWED_SYSTEM_PACKAGES.add("com.google.android.apps.youtube.music");
     }
-
-
     private List<AppInfo> loadAllInstalledApps() {
         PackageManager pm = getPackageManager();
         List<ApplicationInfo> appsInfo = pm.getInstalledApplications(PackageManager.GET_META_DATA);
         List<AppInfo> list = new ArrayList<>();
         for (ApplicationInfo ai : appsInfo) {
-            //Dodaje aplikacije koje su sistemski instalirane ali nisu "krucijalne" za sistem
             if (ai.packageName.equals(getPackageName())) continue;
+
             Intent launchIntent = pm.getLaunchIntentForPackage(ai.packageName);
             if (launchIntent == null) continue;
+
+            boolean isSystemApp = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+            if (isSystemApp && !ALLOWED_SYSTEM_PACKAGES.contains(ai.packageName)) {
+                continue;
+            }
+
             String label = ai.loadLabel(pm).toString();
             Drawable icon = ai.loadIcon(pm);
             list.add(new AppInfo(label, ai.packageName, icon));

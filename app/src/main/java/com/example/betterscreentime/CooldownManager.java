@@ -1,7 +1,6 @@
 package com.example.betterscreentime;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 
 public final class CooldownManager {
     private static final String PREFS = "blocker_prefs";

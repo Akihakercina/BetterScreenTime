@@ -154,11 +154,6 @@ public class OverlayActivity extends AppCompatActivity {
         }
     }
 
-    /**
-     * User opted out of the challenge. Unpin, close the overlay, and send the user
-     * to the home screen instead of into the target app. No cooldown is recorded,
-     * so the same challenge will trigger again next time the user opens the target app.
-     */
     private void giveUp() {
         Log.i(TAG, "User gave up on challenge for " + targetPkg);
 
@@ -419,13 +414,13 @@ public class OverlayActivity extends AppCompatActivity {
             int vy = Integer.parseInt(sy);
             int vz = Integer.parseInt(sz);
             if (vx == expectedX && vy == expectedY && vz == expectedZ) {
-                if (feedbackText != null) feedbackText.setText("Correct");
+                if (feedbackText != null) feedbackText.setText(R.string.correct);
                 onCorrectAnswer();
             } else {
-                if (feedbackText != null) feedbackText.setText("Wrong, try again");
+                if (feedbackText != null) feedbackText.setText(R.string.wrong_try_again);
             }
         } catch (NumberFormatException e) {
-            if (feedbackText != null) feedbackText.setText("Enter a number");
+            if (feedbackText != null) feedbackText.setText(R.string.number_error);
         }
     }
 }

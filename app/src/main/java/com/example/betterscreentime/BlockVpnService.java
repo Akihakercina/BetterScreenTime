@@ -229,7 +229,6 @@ public class BlockVpnService extends VpnService {
         out.write(responsePacket);
     }
 
-    /** Exact match or any subdomain of a blocked domain (e.g. "m.example.com" for "example.com"). */
     private boolean isBlocked(String domain) {
         String d = domain.toLowerCase();
         for (String blocked : ALWAYS_BLOCKED_DOMAINS) {
@@ -311,11 +310,6 @@ public class BlockVpnService extends VpnService {
         return result;
     }
 
-    /**
-     * Forwards the raw DNS query to a real upstream resolver and returns the raw response
-     * bytes, or null on failure/timeout. Uses protect() so this socket's own traffic is
-     * excluded from our VPN's routing — otherwise it would loop back into itself forever.
-     */
     private byte[] forwardToUpstreamDns(byte[] query) {
         try (DatagramSocket socket = new DatagramSocket()) {
             protect(socket);
@@ -335,7 +329,6 @@ public class BlockVpnService extends VpnService {
         }
     }
 
-    /** Wraps a raw DNS message in UDP + IPv4 headers so it can be written back into the tun interface. */
     private byte[] buildResponsePacket(byte[] srcIp, byte[] dstIp, int srcPort, int dstPort, byte[] dnsPayload) {
         int udpLength = 8 + dnsPayload.length;
         int totalLength = 20 + udpLength;

@@ -22,7 +22,7 @@
             android:accessibilityLiveRegion="polite"
             android:gravity="center"
             android:importantForAccessibility="yes"
-            android:text="Question will appear here"
+            android:text="@string/question_will_appear_here"
             android:textColor="#FFFFFF"
             android:textSize="20sp" />
 
@@ -40,7 +40,8 @@
                     android:layout_width="99dp"
                     android:layout_height="wrap_content"
                     android:background="#FFFFFF"
-                    android:hint="x"
+                    android:hint="@string/x"
+                    android:textColorHint="#656565"
                     android:textSize="34sp" />
 
             </com.google.android.material.textfield.TextInputLayout>
@@ -60,7 +61,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="#FFFFFF"
-                    android:hint="y"
+                    android:hint="@string/y"
+                    android:textColorHint="#656565"
                     android:textSize="34sp" />
             </com.google.android.material.textfield.TextInputLayout>
 
@@ -78,7 +80,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="#FFFFFF"
-                    android:hint="z"
+                    android:hint="@string/z"
+                    android:textColorHint="#656565"
                     android:textSize="34sp" />
             </com.google.android.material.textfield.TextInputLayout>
 
@@ -101,13 +104,13 @@
             android:id="@+id/submitButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Submit" />
+            android:text="@string/submit" />
 
         <Button
             android:id="@+id/giveUpButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Give up" />
+            android:text="@string/give_up" />
 
     </LinearLayout>
 </FrameLayout>
