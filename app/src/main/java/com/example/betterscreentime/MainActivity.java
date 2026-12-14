@@ -2,11 +2,14 @@ package com.example.betterscreentime;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
@@ -100,8 +103,94 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         ensureAccessibilityEnabled();
+        if (BlockerAccessibilityService.isAccessibilityServiceEnabled(this, BlockerAccessibilityService.class)) {
+            requestIgnoreBatteryOptimizations();
+        }
+        checkMonitorServiceHeartbeat();
+    }
+    private void requestIgnoreBatteryOptimizations() {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            try {
+                Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                intent.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(intent);
+            } catch (Exception e) {
+                Log.w(TAG, "Could not open battery optimization request", e);
+            }
+        }
+    }
+    private static final long HEARTBEAT_STALE_THRESHOLD_MS = 60_000L;
+    private void checkMonitorServiceHeartbeat() {
+        long lastHeartbeat = getSharedPreferences("monitor_prefs", MODE_PRIVATE)
+                .getLong("last_heartbeat", 0L);
+
+        if (lastHeartbeat == 0L) {
+            return; // service hasn't ticked even once yet (e.g. very first launch) — nothing to compare against
+        }
+
+        long sinceLastHeartbeat = System.currentTimeMillis() - lastHeartbeat;
+        if (sinceLastHeartbeat > HEARTBEAT_STALE_THRESHOLD_MS) {
+            Log.w(TAG, "MonitorService heartbeat stale (" + sinceLastHeartbeat + "ms) — showing Autostart reminder");
+            showAutostartReminder();
+        }
+    }
+    private void showAutostartReminder() {
+        new AlertDialog.Builder(this)
+                .setTitle("Background permission needed")
+                .setMessage("This app's background protection may have been stopped by your phone's battery settings. To keep it working reliably, please enable \"Autostart\" (or similar) for this app in your phone's settings.")
+                .setCancelable(true)
+                .setPositiveButton("Open Settings", (dialog, which) -> openAutostartSettingsIfKnown())
+                .setNegativeButton("Later", (d, w) -> d.dismiss())
+                .show();
     }
 
+    private void openAutostartSettingsIfKnown() {
+        String manufacturer = Build.MANUFACTURER.toLowerCase();
+        Intent intent = null;
+
+        try {
+            switch (manufacturer) {
+                case "xiaomi":
+                    intent = new Intent();
+                    intent.setComponent(new android.content.ComponentName(
+                            "com.miui.securitycenter",
+                            "com.miui.permcenter.autostart.AutoStartManagementActivity"));
+                    break;
+                case "oppo":
+                    intent = new Intent();
+                    intent.setComponent(new android.content.ComponentName(
+                            "com.coloros.safecenter",
+                            "com.coloros.safecenter.permission.startup.StartupAppListActivity"));
+                    break;
+                case "vivo":
+                    intent = new Intent();
+                    intent.setComponent(new android.content.ComponentName(
+                            "com.vivo.permissionmanager",
+                            "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"));
+                    break;
+                case "huawei":
+                    intent = new Intent();
+                    intent.setComponent(new android.content.ComponentName(
+                            "com.huawei.systemmanager",
+                            "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"));
+                    break;
+            }
+
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                return;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "OEM-specific autostart screen not available/changed", e);
+        }
+
+        Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        fallback.setData(android.net.Uri.parse("package:" + getPackageName()));
+        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(fallback);
+    }
     private void ensureAccessibilityEnabled() {
         if (BlockerAccessibilityService.isAccessibilityServiceEnabled(this, BlockerAccessibilityService.class)) {
             return;

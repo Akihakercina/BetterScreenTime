@@ -25,8 +25,8 @@ public class FocusTime extends AppCompatActivity {
     private Button startTime;
     private Button endTime;
     private TextView timeSpan;
-    public static LocalTime strtTime=LocalTime.of(0,0);
-    public static LocalTime enTime=LocalTime.of(22,0);
+    public static LocalTime strtTime = LocalTime.of(0, 0);
+    public static LocalTime enTime = LocalTime.of(22, 0);
     //Panel promene:
     private LinearLayout changePanel;
     private TextView panelTaskLabel;
@@ -38,10 +38,6 @@ public class FocusTime extends AppCompatActivity {
     private LocalTime currTime=LocalTime.of(0,0);
     private boolean isSTime;
     private static final int TOTAL_TASKS = 3;
-    private static final String PREFS_NAME = "focus_time_prefs";
-    private static final String KEY_START_MINUTES = "focus_start_minutes";
-    private static final String KEY_END_MINUTES = "focus_end_minutes";
-    private static final String KEY_HAS_SAVED = "focus_has_saved_once";
 
     private Button saveButton;
     private int taskIndex;
@@ -255,25 +251,15 @@ public class FocusTime extends AppCompatActivity {
         }
     }
     private void loadPersistedTimes() {
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        if (prefs.getBoolean(KEY_HAS_SAVED, false)) {
-            int startMinutes = prefs.getInt(KEY_START_MINUTES, strtTime.getHour() * 60 + strtTime.getMinute());
-            int endMinutes = prefs.getInt(KEY_END_MINUTES, enTime.getHour() * 60 + enTime.getMinute());
-            strtTime = LocalTime.of(startMinutes / 60, startMinutes % 60);
-            enTime = LocalTime.of(endMinutes / 60, endMinutes % 60);
-        }
+        strtTime = FocusSettings.getStartTime(this);
+        enTime = FocusSettings.getEndTime(this);
     }
 
     private void saveTimespan() {
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                .edit()
-                .putInt(KEY_START_MINUTES, strtTime.getHour() * 60 + strtTime.getMinute())
-                .putInt(KEY_END_MINUTES, enTime.getHour() * 60 + enTime.getMinute())
-                .putBoolean(KEY_HAS_SAVED, true)
-                .apply();
+        FocusSettings.saveTimes(this, strtTime, enTime);
     }
 
     private boolean hasSavedBefore() {
-        return getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_HAS_SAVED, false);
+        return FocusSettings.hasSavedBefore(this);
     }
 }

@@ -43,17 +43,16 @@ public class MonitorService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         Log.i(TAG, "MonitorService onStartCommand");
 
-        // Must call startForeground() quickly (within a few seconds) after
-        // starting, or Android will kill the service and throw an ANR-like error.
-        startForeground(NOTIFICATION_ID, buildPersistentNotification());
+        updateForegroundNotification();
 
         adminCheckHandler.removeCallbacks(adminCheckRunnable);
         adminCheckHandler.postDelayed(adminCheckRunnable, INITIAL_CHECK_DELAY_MS);
 
-        // START_STICKY: if Android kills this service's process (e.g. low memory),
-        // recreate the service and call onStartCommand() again with a null intent,
-        // rather than not recreating it at all.
         return START_STICKY;
+    }
+
+    private void updateForegroundNotification() {
+        startForeground(NOTIFICATION_ID, buildPersistentNotification());
     }
 
     private void checkDeviceAdminAndUpdateNag() {
@@ -62,6 +61,9 @@ public class MonitorService extends Service {
 
         boolean accessibilityEnabled = BlockerAccessibilityService.isAccessibilityServiceEnabled(
                 this, BlockerAccessibilityService.class);
+
+        // Update the main foreground notification to reflect the latest A11y status
+        updateForegroundNotification();
 
         if (dpm != null && !dpm.isAdminActive(adminComponent)) {
             if (!accessibilityEnabled) {
@@ -131,8 +133,12 @@ public class MonitorService extends Service {
     }
 
     private Notification buildPersistentNotification() {
-        // Tapping the notification opens your main activity.
-        // Replace MainActivity.class with whatever your actual launcher activity is.
+        boolean accessibilityEnabled = BlockerAccessibilityService.isAccessibilityServiceEnabled(
+                this, BlockerAccessibilityService.class);
+
+        String title = accessibilityEnabled ? "Screen Time is active" : "ATTENTION: Setup Required";
+        String text = accessibilityEnabled ? "Tap to open Better Screen Time" : "Accessibility service is OFF. Tap to fix.";
+
         Intent tapIntent = new Intent(this, MainActivity.class);
         tapIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
 
@@ -145,11 +151,11 @@ public class MonitorService extends Service {
                 this, 0, tapIntent, pendingIntentFlags);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("Screen Time is active")
-                .setContentText("Tap to open Better Screen Time")
-                .setSmallIcon(android.R.drawable.ic_lock_idle_lock) // replace with your app icon
+                .setContentTitle(title)
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
                 .setPriority(NotificationCompat.PRIORITY_MIN)
-                .setOngoing(true) // makes it non-dismissable by swipe
+                .setOngoing(true)
                 .setContentIntent(pendingIntent)
                 .build();
     }

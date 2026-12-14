@@ -33,20 +33,19 @@ public class BlockerAccessibilityService extends AccessibilityService {
     private boolean recentlyRePinned = false;
     private final Runnable repinRunnable = this::attemptRePin;
 
-    private static LocalTime ACTIVE_START = FocusTime.strtTime;
-    private static LocalTime ACTIVE_END = FocusTime.enTime;
     private static final String SETTINGS_PACKAGE = "com.android.settings";
 
     private boolean isWithinActiveWindow() {
         LocalTime now = LocalTime.now();
-        ACTIVE_START=FocusTime.strtTime;
-        ACTIVE_END = FocusTime.enTime;
-        if (ACTIVE_START.isBefore(ACTIVE_END)) {
+        LocalTime start = FocusSettings.getStartTime(this);
+        LocalTime end = FocusSettings.getEndTime(this);
+
+        if (start.isBefore(end)) {
             // Normal case: window doesn't cross midnight (e.g. 00:00–22:00)
-            return !now.isBefore(ACTIVE_START) && now.isBefore(ACTIVE_END);
+            return !now.isBefore(start) && now.isBefore(end);
         } else {
             // Wrap-around case: window crosses midnight (e.g. 22:00–06:00)
-            return !now.isBefore(ACTIVE_START) || now.isBefore(ACTIVE_END);
+            return !now.isBefore(start) || now.isBefore(end);
         }
     }
     public static boolean isAccessibilityServiceEnabled(Context context, Class<?> serviceClass) {
@@ -95,12 +94,15 @@ public class BlockerAccessibilityService extends AccessibilityService {
 
         // Normalize and check for system UI / launcher indicators
         if (pkg != null) pkg = pkg.trim();
-        boolean looksLikeSystem = (pkg == null)
+        
+        // Initial check for system-like packages to trigger deeper root-window resolution
+        boolean isSystemRelated = (pkg == null)
                 || pkg.toLowerCase().contains("systemui")
                 || pkg.toLowerCase().contains("launcher")
+                || pkg.toLowerCase().contains("home")
                 || pkg.toLowerCase().contains("recents");
 
-        if (looksLikeSystem) {
+        if (isSystemRelated) {
             AccessibilityNodeInfo root = null;
             try {
                 root = getRootInActiveWindow();
@@ -110,11 +112,7 @@ public class BlockerAccessibilityService extends AccessibilityService {
                         String resolved = rootPkgCs.toString();
                         Log.i(TAG, "Resolved foreground package from root: " + resolved + " (eventPkg=" + pkg + ")");
                         pkg = resolved;
-                    } else {
-                        Log.i(TAG, "Root window has no package (eventPkg=" + pkg + ")");
                     }
-                } else {
-                    Log.i(TAG, "getRootInActiveWindow() returned null (eventPkg=" + pkg + ")");
                 }
             } catch (Exception e) {
                 Log.w(TAG, "Failed to resolve package from root window", e);
@@ -127,35 +125,54 @@ public class BlockerAccessibilityService extends AccessibilityService {
 
         // 2) If still unknown, bail out
         if (pkg == null) {
-            Log.i(TAG, "Could not determine foreground package; skipping event");
             return;
         }
+
+        // RE-EVALUATE system status after resolution
+        boolean isNowSystem = pkg.toLowerCase().contains("systemui")
+                || pkg.toLowerCase().contains("launcher")
+                || pkg.toLowerCase().contains("home")
+                || pkg.toLowerCase().contains("recents");
 
         Log.i(TAG, "Evaluating package: " + pkg);
         DeviceAdminDialogState.setVisible(looksLikeAdminDialogHost(pkg));
-        // 3) Ignore events from our own package so overlay won't trigger while in-app
+
+        // SAFETY RESET: If we are on the launcher or system UI, we are definitely NOT showing the overlay.
+        if (isNowSystem) {
+            OverlayState.setShown(false);
+        }
+
+        // 3) Ignore events from our own package
         if (pkg.equals(getPackageName())) {
-            Log.i(TAG, "Ignoring event from our own package: " + pkg);
+            OverlayState.setShown(true); // We are the overlay!
             return;
         }
 
-        // 4) If overlay is already shown, skip
+        // 4) If overlay is already shown, skip unless it appears to be stuck
+        long currentTime = System.currentTimeMillis();
         if (OverlayState.isShown()) {
-            Log.i(TAG, "Overlay already shown — skipping start for " + pkg);
-            return;
+            if (currentTime - lastShownAt > 8000) {
+                Log.w(TAG, "Overlay state appears STUCK (shown for >8s) — forcing reset");
+                OverlayState.setShown(false);
+            } else {
+                return;
+            }
         }
 
         // 5) Check cooldown recorded when user dismissed overlay
-        long lastDismiss = CooldownManager.getLastDismiss(this,pkg); // logs inside CooldownManager
+        long lastDismiss = CooldownManager.getLastDismiss(this,pkg);
         long now = System.currentTimeMillis();
-        final long COOLDOWN_MS = 300000L; //Koliko korisnik moze da koristi aplikaciju pre nego sto mora ponovo da resi zadatak (5 min)
-        if (now - lastDismiss < COOLDOWN_MS) {
+        final long COOLDOWN_MS = 300000L; // 5 min
+
+        // Fixed check: Only skip if now is AFTER lastDismiss AND within the cooldown window
+        if (now >= lastDismiss && (now - lastDismiss < COOLDOWN_MS)) {
             Log.i(TAG, "Cooldown active for " + pkg + " remaining=" + (COOLDOWN_MS - (now - lastDismiss)) + "ms");
             return;
         }
         if (!isWithinActiveWindow()) {
-            Log.i(TAG, "Outside active blocking window (" + ACTIVE_START + "–" + ACTIVE_END + ") — skipping for " + pkg);
-            Log.i(TAG, "(" + FocusTime.strtTime + "–" + FocusTime.enTime + ") — skipping for " + pkg);
+            LocalTime start = FocusSettings.getStartTime(this);
+            LocalTime end = FocusSettings.getEndTime(this);
+            Log.i(TAG, "Outside active blocking window (" + start + "–" + end + ") — skipping for " + pkg);
             return;
         }
         // 6) Load blocked set and verify

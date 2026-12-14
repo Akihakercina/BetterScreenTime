@@ -189,6 +189,16 @@ public class OverlayActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        // If we are stopped, we are no longer "shown" on screen.
+        // This helps prevent the background service from getting stuck.
+        if (!answeredCorrectly && !gaveUp) {
+            OverlayState.setShown(false);
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
         OverlayState.setShown(false);
