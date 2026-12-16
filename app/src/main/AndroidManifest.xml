@@ -26,11 +26,13 @@
         android:theme="@style/Theme.BetterScreenTime">
         <activity
             android:name=".FocusTime"
-            android:exported="false" />
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"/>
         <activity
             android:name=".BlockListActivity"
             android:excludeFromRecents="true"
-            android:exported="true"/>
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden"/>
 
         <service
             android:name=".MonitorService"
@@ -89,6 +91,7 @@
             android:launchMode="singleTask"
             android:showOnLockScreen="true"
             android:taskAffinity=""
+            android:configChanges="orientation|screenSize|keyboardHidden"
             android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
         <activity
             android:name=".MainActivity"

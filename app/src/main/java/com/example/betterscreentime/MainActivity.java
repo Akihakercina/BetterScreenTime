@@ -103,25 +103,22 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         ensureAccessibilityEnabled();
-        if (BlockerAccessibilityService.isAccessibilityServiceEnabled(this, BlockerAccessibilityService.class)) {
+        boolean accessibilityOn = BlockerAccessibilityService
+                .isAccessibilityServiceEnabled(this, BlockerAccessibilityService.class);
+        Log.i(TAG, "onResume: accessibilityOn=" + accessibilityOn);
+        if (accessibilityOn) {
             requestIgnoreBatteryOptimizations();
         }
         checkMonitorServiceHeartbeat();
     }
+
     private boolean batteryDialogShowing = false;
+
     private void requestIgnoreBatteryOptimizations() {
         android.content.SharedPreferences prefs = getSharedPreferences("monitor_prefs", MODE_PRIVATE);
 
-        // Ask at most once, whatever the answer was. On MIUI, choosing "No restrictions"
-        // changes MIUI's own battery saver and doesn't always register with
-        // isIgnoringBatteryOptimizations(), so that check alone would keep re-prompting.
-        if (prefs.getBoolean("battery_exemption_asked", false) || batteryDialogShowing) {
-            return;
-        }
-
-        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) {
-            prefs.edit().putBoolean("battery_exemption_asked", true).apply();
+        // New key name, so the stale "battery_exemption_asked" flag from older builds can't block this.
+        if (prefs.getBoolean("battery_dialog_answered", false) || batteryDialogShowing) {
             return;
         }
 
@@ -129,17 +126,33 @@ public class MainActivity extends AppCompatActivity {
         new AlertDialog.Builder(this)
                 .setTitle("Allow background activity")
                 .setMessage("For website and app blocking to keep working reliably, this app needs to be exempt from your phone's battery restrictions. Tap Continue to open the battery settings screen, then choose \"No restrictions\" (or the equivalent option).")
-                .setCancelable(false) // forces an explicit choice, so a stray back press can't re-trigger this
+                .setCancelable(false)
                 .setPositiveButton("Continue", (dialog, which) -> {
-                    // Flag is set BEFORE launching so the onResume() that fires when
-                    // the system screen closes can't ask again.
-                    prefs.edit().putBoolean("battery_exemption_asked", true).apply();
+                    boolean opened = false;
                     try {
                         Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
                         intent.setData(Uri.parse("package:" + getPackageName()));
                         startActivity(intent);
+                        opened = true;
                     } catch (Exception e) {
                         Log.w(TAG, "Could not open battery optimization request", e);
+                        try {
+                            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                            opened = true;
+                        } catch (Exception e2) {
+                            try {
+                                Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                                fallback.setData(Uri.parse("package:" + getPackageName()));
+                                startActivity(fallback);
+                                opened = true;
+                            } catch (Exception e3) {
+                                Log.w(TAG, "No settings screen could be opened", e3);
+                            }
+                        }
+                    }
+                    // Only count it as "answered" if a settings screen really opened.
+                    if (opened) {
+                        prefs.edit().putBoolean("battery_dialog_answered", true).apply();
                     }
                 })
                 .setOnDismissListener(d -> batteryDialogShowing = false)
