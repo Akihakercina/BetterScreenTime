@@ -108,17 +108,42 @@ public class MainActivity extends AppCompatActivity {
         }
         checkMonitorServiceHeartbeat();
     }
+    private boolean batteryDialogShowing = false;
     private void requestIgnoreBatteryOptimizations() {
-        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
-            try {
-                Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-                intent.setData(Uri.parse("package:" + getPackageName()));
-                startActivity(intent);
-            } catch (Exception e) {
-                Log.w(TAG, "Could not open battery optimization request", e);
-            }
+        android.content.SharedPreferences prefs = getSharedPreferences("monitor_prefs", MODE_PRIVATE);
+
+        // Ask at most once, whatever the answer was. On MIUI, choosing "No restrictions"
+        // changes MIUI's own battery saver and doesn't always register with
+        // isIgnoringBatteryOptimizations(), so that check alone would keep re-prompting.
+        if (prefs.getBoolean("battery_exemption_asked", false) || batteryDialogShowing) {
+            return;
         }
+
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            prefs.edit().putBoolean("battery_exemption_asked", true).apply();
+            return;
+        }
+
+        batteryDialogShowing = true;
+        new AlertDialog.Builder(this)
+                .setTitle("Allow background activity")
+                .setMessage("For website and app blocking to keep working reliably, this app needs to be exempt from your phone's battery restrictions. Tap Continue to open the battery settings screen, then choose \"No restrictions\" (or the equivalent option).")
+                .setCancelable(false) // forces an explicit choice, so a stray back press can't re-trigger this
+                .setPositiveButton("Continue", (dialog, which) -> {
+                    // Flag is set BEFORE launching so the onResume() that fires when
+                    // the system screen closes can't ask again.
+                    prefs.edit().putBoolean("battery_exemption_asked", true).apply();
+                    try {
+                        Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                        intent.setData(Uri.parse("package:" + getPackageName()));
+                        startActivity(intent);
+                    } catch (Exception e) {
+                        Log.w(TAG, "Could not open battery optimization request", e);
+                    }
+                })
+                .setOnDismissListener(d -> batteryDialogShowing = false)
+                .show();
     }
     private static final long HEARTBEAT_STALE_THRESHOLD_MS = 60_000L;
     private void checkMonitorServiceHeartbeat() {

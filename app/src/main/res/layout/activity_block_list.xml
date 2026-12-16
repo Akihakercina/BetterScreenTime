@@ -74,7 +74,8 @@
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="86dp"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                android:textColorHint="#656565">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/inputX"
@@ -95,7 +96,8 @@
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="73dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1">
+                android:layout_weight="1"
+                android:textColorHint="#656565">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/inputY"
@@ -114,7 +116,8 @@
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="95dp"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                android:textColorHint="#656565">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/inputZ"

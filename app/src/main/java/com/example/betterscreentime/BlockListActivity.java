@@ -128,57 +128,93 @@ public class BlockListActivity extends AppCompatActivity {
         int x1,x2,x3;
         int y1,y2,y3;
         int z1,z2,z3;
-        x=(int)(Math.random()*40)-20;
-        y=(int)(Math.random()*40)-20;
-        z=(int)(Math.random()*40)-20;
+        x=(int)(Math.random()*10)-5;
+        y=(int)(Math.random()*10)-5;
+        z=(int)(Math.random()*10)-5;
         expectedX=x;
         expectedY=y;
         expectedZ=z;
-        x1=(int)(Math.random()*40)-20;
+        x1=(int)(Math.random()*10)-5;
         if (x1==1) task+="x";
         else if (x1==-1) task+="-x";
         else if (x1 !=0) task+=x1+"x";
-        y1=(int)(Math.random()*40)-20;
-        if (y1==1) task+="+y";
+        y1=(int)(Math.random()*10)-5;
+        if (y1==1) {
+            if (x * x1 == 0) task += "y";
+            else task += "+y";
+        }
         else if (y1==-1) task+="-y";
-        else if (y1>0) task+="+"+y1+"y";
+        else if (y1>0) {
+            if (x * x1 == 0) task += y1 + "y";
+            else task += "+" + y1 + "y";
+        }
         else if (y1<0) task+=y1+"y";
-        z1=(int)(Math.random()*40)-20;
-        if (z1==1) task+="+z";
+        z1=(int)(Math.random()*10)-5;
+        if (z1==1) {
+            if (x1 * x == 0 && y * y1 == 0) task += "z";
+            else task += "+z";
+        }
         else if (z1==-1) task+="-z";
-        else if (z1>0) task+="+"+z1+"z";
+        else if (z1>0) {
+            if (x1 * x == 0 && y * y1 == 0) task += z1 + "z";
+            else task += "+" + z1 + "z";
+        }
         else if (z1<0) task+=z1+"z";
         int rez1=x1*x+y1*y+z1*z;
         task+="="+rez1+"\n";
-        x2=(int)(Math.random()*40)-20;
+        x2=(int)(Math.random()*10)-5;
         if (x2==1) task+="x";
         else if (x2==-1) task+="-x";
         else if (x2 !=0)  task+=x2+"x";
-        y2=(int)(Math.random()*40)-20;
-        if (y2==1) task+="+y";
+        y2=(int)(Math.random()*10)-5;
+        if (y2==1) {
+            if (x * x2 == 0) task += "y";
+            else task += "+y";
+        }
         else if (y2==-1) task+="-y";
-        else if (y2>0) task+="+"+y2+"y";
+        else if (y2>0) {
+            if (x2 * x == 0) task += y2 + "y";
+            else task += "+" + y2 + "y";
+        }
         else if (y2<0) task+=y2+"y";
-        z2=(int)(Math.random()*40)-20;
-        if (z2==1) task+="+z";
+        z2=(int)(Math.random()*10)-5;
+        if (z2==1) {
+            if (x2 * x == 0 && y * y2 == 0) task += "z";
+            else task += "+z";
+        }
         else if (z2==-1) task+="-z";
-        else if (z2>0) task+="+"+z2+"z";
+        else if (z2>0) {
+            if (x2 * x == 0 && y * y2 == 0) task += z2 + "z";
+            else task += "+" + z2 + "z";
+        }
         else if (z2<0) task+=z2+"z";
         int rez2=x2*x+y2*y+z2*z;
         task+="="+rez2+"\n";
-        x3=(int)(Math.random()*40)-20;
+        x3=(int)(Math.random()*10)-5;
         if (x3==1) task+="x";
         else if (x3==-1) task+="-x";
         else if (x3 !=0)task+=x3+"x";
-        y3=(int)(Math.random()*40)-20;
-        if (y3==1) task+="+y";
+        y3=(int)(Math.random()*10)-5;
+        if (y3==1) {
+            if (x * x3 == 0) task += "y";
+            else task += "+y";
+        }
         else if (y3==-1) task+="-y";
-        else if (y3>0) task+="+"+y3+"y";
+        else if (y3>0) {
+            if (x3 * x == 0) task += y3 + "y";
+            else task += "+" + y3 + "y";
+        }
         else if (y3<0) task+=y3+"y";
-        z3=(int)(Math.random()*40)-20;
-        if (z3==1) task+="+z";
+        z3=(int)(Math.random()*10)-5;
+        if (z3==1) {
+            if (x3 * x == 0 && y * y3 == 0) task += "z";
+            else task += "+z";
+        }
         else if (z3==-1) task+="-z";
-        else if (z3>0) task+="+"+z3+"z";
+        else if (z3>0) {
+            if (x3 * x == 0 && y * y3 == 0) task += z3 + "z";
+            else task += "+" + z3 + "z";
+        }
         else if (z3<0) task+=z3+"z";
         int rez3=x3*x+y3*y+z3*z;
         task+="="+rez3+"\n";
