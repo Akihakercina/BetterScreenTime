@@ -276,6 +276,7 @@ public class FocusTime extends AppCompatActivity {
                         enTime=LocalTime.of(currTime.getHour(), currTime.getMinute());
                         timeSpan.setText(formattedTime);
                     }
+                    changePanel.setVisibility(View.GONE);
                 } else {
                     generateMathQuestion();
                 }

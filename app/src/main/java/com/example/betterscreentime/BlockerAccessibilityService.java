@@ -34,6 +34,7 @@ public class BlockerAccessibilityService extends AccessibilityService {
     private final Runnable repinRunnable = this::attemptRePin;
 
     private static final String SETTINGS_PACKAGE = "com.android.settings";
+    private boolean inAccessibilitySection = false;
 
     private boolean isWithinActiveWindow() {
         LocalTime now = LocalTime.now();
@@ -65,6 +66,7 @@ public class BlockerAccessibilityService extends AccessibilityService {
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
         info.notificationTimeout = 100; // small throttle
         // Optionally limit to packages by setting info.packageNames = new String[] {"com.instagram.android"};
+        info.flags = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
         setServiceInfo(info);
         Log.i(TAG, "Accessibility service connected");
     }
@@ -77,10 +79,74 @@ public class BlockerAccessibilityService extends AccessibilityService {
                 || p.contains("systemui")
                 || p.contains("permissioncontroller");
     }
+    private boolean isSettingsPackage(String pkg) {
+        return pkg.equals(SETTINGS_PACKAGE);
+    }
+
+    private boolean isOwnAccessibilityPage() {
+        AccessibilityNodeInfo root = null;
+        try {
+            root = getRootInActiveWindow();
+            if (root == null) {
+                Log.i(TAG, "isOwnAccessibilityPage: root is null");
+                return false;
+            }
+            String appName = getString(R.string.app_name);
+            java.util.List<AccessibilityNodeInfo> matches =
+                    root.findAccessibilityNodeInfosByText(appName);
+            Log.i("MojAccess", "isOwnAccessibilityPage: rootPkg=" + root.getPackageName()
+                    + ", appName=\"" + appName + "\", matches=" + (matches == null ? 0 : matches.size()));
+            boolean found = matches != null && !matches.isEmpty();
+            if (matches != null) {
+                for (AccessibilityNodeInfo n : matches) {
+                    try { n.recycle(); } catch (Exception ignored) {}
+                }
+            }
+            return found;
+        } catch (Exception e) {
+            Log.w(TAG, "isOwnAccessibilityPage failed", e);
+            return false;
+        } finally {
+            if (root != null) {
+                try { root.recycle(); } catch (Exception ignored) {}
+            }
+        }
+    }
+    private void launchOverlayFor(String targetPkg) {
+        try {
+            Intent intent = new Intent(this, OverlayActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+            intent.putExtra("target_pkg", targetPkg);
+            startActivity(intent);
+            OverlayState.setShown(true);
+            Log.i(TAG, "PROTECT: OverlayActivity started for " + targetPkg);
+        } catch (Exception e) {
+            Log.e(TAG, "PROTECT: failed to start OverlayActivity", e);
+        }
+    }
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            String evPkg = event.getPackageName() == null ? "" : event.getPackageName().toString();
+            String cls = event.getClassName() == null ? "" : event.getClassName().toString().toLowerCase();
+            Log.i(TAG, "WINDOW_STATE: pkg=" + evPkg + ", class=" + cls
+                    + ", inAccessibilitySection(before)=" + inAccessibilitySection);
 
+            if (evPkg.equals(SETTINGS_PACKAGE)) {
+                if (cls.contains("accessibility")) {
+                    inAccessibilitySection = true;
+                } else if (cls.startsWith("com.android.settings.") && !cls.contains("subsettings")) {
+                    inAccessibilitySection = false;
+                }
+            } else if (evPkg.contains("systemui") || evPkg.equals(getPackageName())) {
+                // neutral: shade, dialogs and our own overlay don't change the state
+            } else {
+                inAccessibilitySection = false; // user went to another app
+            }
+        }
         final int eventType = event.getEventType();
         if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
@@ -135,6 +201,15 @@ public class BlockerAccessibilityService extends AccessibilityService {
                 || pkg.toLowerCase().contains("recents");
 
         Log.i(TAG, "Evaluating package: " + pkg);
+        if (isSettingsPackage(pkg) && inAccessibilitySection) {
+            long t = System.currentTimeMillis();
+            Log.i(TAG, "PROTECT: in accessibility section, sinceLastShown=" + (t - lastShownAt));
+            if (t - lastShownAt > 3000) {   // debounce so one visit starts one overlay
+                lastShownAt = t;
+                mainHandler.post(() -> launchOverlayFor(SETTINGS_PACKAGE));
+            }
+            return;
+        }
         DeviceAdminDialogState.setVisible(looksLikeAdminDialogHost(pkg));
 
         // SAFETY RESET: If we are on the launcher or system UI, we are definitely NOT showing the overlay.
@@ -144,13 +219,18 @@ public class BlockerAccessibilityService extends AccessibilityService {
 
         // 3) Ignore events from our own package
         if (pkg.equals(getPackageName())) {
-            OverlayState.setShown(true); // We are the overlay!
+            CharSequence cls = event.getClassName();
+            // Only the overlay itself counts as "overlay shown", not MainActivity etc.
+            if (cls != null && cls.toString().contains("OverlayActivity")) {
+                OverlayState.setShown(true);
+            }
             return;
         }
 
         // 4) If overlay is already shown, skip unless it appears to be stuck
         long currentTime = System.currentTimeMillis();
         if (OverlayState.isShown()) {
+            Log.i(TAG, "Step 4: overlay flagged as shown, age=" + (currentTime - lastShownAt));
             if (currentTime - lastShownAt > 8000) {
                 Log.w(TAG, "Overlay state appears STUCK (shown for >8s) — forcing reset");
                 OverlayState.setShown(false);
@@ -158,28 +238,34 @@ public class BlockerAccessibilityService extends AccessibilityService {
                 return;
             }
         }
-
-        // 5) Check cooldown recorded when user dismissed overlay
-        long lastDismiss = CooldownManager.getLastDismiss(this,pkg);
-        long now = System.currentTimeMillis();
-        final long COOLDOWN_MS = 300000L; // 5 min
-
-        // Fixed check: Only skip if now is AFTER lastDismiss AND within the cooldown window
-        if (now >= lastDismiss && (now - lastDismiss < COOLDOWN_MS)) {
-            Log.i(TAG, "Cooldown active for " + pkg + " remaining=" + (COOLDOWN_MS - (now - lastDismiss)) + "ms");
+        if (isSettingsPackage(pkg) && getRootInActiveWindow() == null) {
+            // Try again shortly, once the Settings window has finished appearing
+            mainHandler.postDelayed(() -> onAccessibilityEvent(event), 300);
             return;
         }
-        if (!isWithinActiveWindow()) {
-            LocalTime start = FocusSettings.getStartTime(this);
-            LocalTime end = FocusSettings.getEndTime(this);
-            Log.i(TAG, "Outside active blocking window (" + start + "–" + end + ") — skipping for " + pkg);
-            return;
-        }
-        // 6) Load blocked set and verify
-        Set<String> blocked = loadBlockedSet();
-        if (!blocked.contains(pkg)) {
-            Log.i(TAG, "Package not blocked: " + pkg);
-            return;
+        boolean protectOwnSettings = isSettingsPackage(pkg) && inAccessibilitySection;
+        Log.i(TAG, "Settings check: pkg=" + pkg + ", protectOwnSettings=" + protectOwnSettings);
+
+        if (protectOwnSettings) {
+            Log.i(TAG, "Our own accessibility settings opened — showing overlay");
+        } else {
+            long lastDismiss = CooldownManager.getLastDismiss(this, pkg);
+            long now = System.currentTimeMillis();
+            final long COOLDOWN_MS = 300000L; // 5 min
+
+            if (now >= lastDismiss && (now - lastDismiss < COOLDOWN_MS)) {
+                Log.i(TAG, "Cooldown active for " + pkg);
+                return;
+            }
+            if (!isWithinActiveWindow()) {
+                Log.i(TAG, "Outside active blocking window — skipping for " + pkg);
+                return;
+            }
+            Set<String> blocked = loadBlockedSet();
+            if (!blocked.contains(pkg)) {
+                Log.i(TAG, "Package not blocked: " + pkg);
+                return;
+            }
         }
 
         // 7) Final local for lambda capture
