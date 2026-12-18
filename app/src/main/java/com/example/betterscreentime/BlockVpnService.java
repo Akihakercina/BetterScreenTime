@@ -62,6 +62,11 @@ public class BlockVpnService extends VpnService {
         ALWAYS_BLOCKED_DOMAINS.add("youporn.com");
         ALWAYS_BLOCKED_DOMAINS.add("rule34.xxx");
         ALWAYS_BLOCKED_DOMAINS.add("beeg.xxx");
+        ALWAYS_BLOCKED_DOMAINS.add("analvids.com");
+        ALWAYS_BLOCKED_DOMAINS.add("gosexpod.com");
+        ALWAYS_BLOCKED_DOMAINS.add("thisvid.com");
+        ALWAYS_BLOCKED_DOMAINS.add("pusssyspace.com");
+        ALWAYS_BLOCKED_DOMAINS.add("pervertium.com");
     }
 
     private static final String VPN_ADDRESS = "10.0.0.2";

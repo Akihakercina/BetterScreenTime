@@ -137,7 +137,7 @@ public class BlockListActivity extends AppCompatActivity {
         x1=(int)(Math.random()*10)-5;
         if (x1==1) task+="x";
         else if (x1==-1) task+="-x";
-        else if (x1 !=0) task+=x1+"x";
+        else if (x1*x !=0) task+=x1+"x";
         y1=(int)(Math.random()*10)-5;
         if (y1==1) {
             if (x * x1 == 0) task += "y";
@@ -165,7 +165,7 @@ public class BlockListActivity extends AppCompatActivity {
         x2=(int)(Math.random()*10)-5;
         if (x2==1) task+="x";
         else if (x2==-1) task+="-x";
-        else if (x2 !=0)  task+=x2+"x";
+        else if (x2*x !=0)  task+=x2+"x";
         y2=(int)(Math.random()*10)-5;
         if (y2==1) {
             if (x * x2 == 0) task += "y";
@@ -193,7 +193,7 @@ public class BlockListActivity extends AppCompatActivity {
         x3=(int)(Math.random()*10)-5;
         if (x3==1) task+="x";
         else if (x3==-1) task+="-x";
-        else if (x3 !=0)task+=x3+"x";
+        else if (x3*x !=0)task+=x3+"x";
         y3=(int)(Math.random()*10)-5;
         if (y3==1) {
             if (x * x3 == 0) task += "y";

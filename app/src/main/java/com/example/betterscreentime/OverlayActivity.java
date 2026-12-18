@@ -35,6 +35,7 @@ public class OverlayActivity extends AppCompatActivity {
     private EditText inputY;
     private EditText inputZ;
     private TextView feedbackText;
+    private TextView taskLabel;
     private Button submitButton;
     private Button giveUpButton;
 
@@ -78,6 +79,7 @@ public class OverlayActivity extends AppCompatActivity {
         feedbackText = findViewById(R.id.feedbackText);
         submitButton = findViewById(R.id.submitButton);
         giveUpButton = findViewById(R.id.giveUpButton);
+        taskLabel = findViewById(R.id.taskLabel2);
 
         if (submitButton == null || inputX == null || inputY == null || inputZ == null || questionText == null) {
             Log.e(TAG, "One or more views are null — check activity_overlay.xml ids");
@@ -106,8 +108,6 @@ public class OverlayActivity extends AppCompatActivity {
                             if (dx < CLICK_THRESHOLD && dy < CLICK_THRESHOLD) {
                                 v.performClick();
                             }
-                            return true;
-                        case MotionEvent.ACTION_CANCEL:
                             return true;
                         default:
                             return true;
@@ -340,14 +340,19 @@ public class OverlayActivity extends AppCompatActivity {
     }
 
 
-    // --- Example simple challenge logic (replace with your real logic) ---
+
     private int expectedX = 0;
     private int expectedY = 0;
     private int expectedZ = 0;
+    private int taskIndex=0;
+    public static int TOTAL_TASKS;
     private String task;
     @SuppressLint("NewApi")
     private void generateMathQuestion() {
         task="";
+        if (TOTAL_TASKS==1)
+            taskLabel.setVisibility(View.GONE);
+        taskLabel.setText(taskIndex + 1 + "/" + TOTAL_TASKS);
         int x,y,z;
         int x1,x2,x3;
         int y1,y2,y3;
@@ -361,7 +366,7 @@ public class OverlayActivity extends AppCompatActivity {
         x1=(int)(Math.random()*10)-5;
         if (x1==1) task+="x";
         else if (x1==-1) task+="-x";
-        else if (x1 !=0) task+=x1+"x";
+        else if (x1*x !=0) task+=x1+"x";
         y1=(int)(Math.random()*10)-5;
         if (y1==1) {
             if (x * x1 == 0) task += "y";
@@ -389,7 +394,7 @@ public class OverlayActivity extends AppCompatActivity {
         x2=(int)(Math.random()*10)-5;
         if (x2==1) task+="x";
         else if (x2==-1) task+="-x";
-        else if (x2 !=0)  task+=x2+"x";
+        else if (x2*x !=0)  task+=x2+"x";
         y2=(int)(Math.random()*10)-5;
         if (y2==1) {
             if (x * x2 == 0) task += "y";
@@ -417,7 +422,7 @@ public class OverlayActivity extends AppCompatActivity {
         x3=(int)(Math.random()*10)-5;
         if (x3==1) task+="x";
         else if (x3==-1) task+="-x";
-        else if (x3 !=0)task+=x3+"x";
+        else if (x3*x !=0)task+=x3+"x";
         y3=(int)(Math.random()*10)-5;
         if (y3==1) {
             if (x * x3 == 0) task += "y";
@@ -461,7 +466,11 @@ public class OverlayActivity extends AppCompatActivity {
             int vz = Integer.parseInt(sz);
             if (vx == expectedX && vy == expectedY && vz == expectedZ) {
                 if (feedbackText != null) feedbackText.setText(R.string.correct);
-                onCorrectAnswer();
+                taskIndex++;
+                if (taskIndex >= TOTAL_TASKS)
+                    onCorrectAnswer();
+                else
+                    generateMathQuestion();
             } else {
                 if (feedbackText != null) feedbackText.setText(R.string.wrong_try_again);
             }

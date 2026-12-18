@@ -15,6 +15,19 @@
         android:padding="24dp">
 
         <TextView
+            android:id="@+id/taskLabel2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="TextView"
+            android:textAlignment="center"
+            android:textColor="#DECA17"
+            android:textSize="24sp" />
+
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="170dp" />
+
+        <TextView
             android:id="@+id/questionText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -111,6 +124,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/give_up" />
+
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="160dp" />
 
     </LinearLayout>
 </FrameLayout>
