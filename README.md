@@ -2,7 +2,7 @@ Today,opening social media apps and doomscrolling and thus wasting hours upon ho
 
 **How to use the app:**
 
-1)Enable everything app asks you to enable
+1)Enable everything app asks you to enable (check "no restrictions" regarding the battery optimization options)
 
 2)Clicking the button with text "App list" and check apps you want to block
 
@@ -14,6 +14,8 @@ When you want to open blocked app you will be met with the system of equations w
 If you want to uncheck already checked apps you will need to solve 5 of aforementioned systems before doing that.
 
 If you want to shorten focus timespan you will need to solve 3 of aforementioned systems before doing that.
+
+If you want to uninstall the app,you need to solve 10 of aforementioned systems before doing that.
 
 **Advertisement:**
 
