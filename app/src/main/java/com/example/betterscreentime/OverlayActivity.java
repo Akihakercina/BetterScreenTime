@@ -181,7 +181,7 @@ public class OverlayActivity extends AppCompatActivity {
     private void updateEmergencyUi() {
         if (emergency5 == null || timeLeftText == null) return;
         if (emergency5.getVisibility() != View.VISIBLE) return;
-        long left = EmergencyManager.getRemainingMs(this);
+        long left = EmergencyManager.getRemainingMs(this, targetPkg);
         timeLeftText.setText(EmergencyManager.format(left));
         emergency5.setEnabled(left > 0);
     }

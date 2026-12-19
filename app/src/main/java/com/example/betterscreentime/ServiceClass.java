@@ -6,14 +6,14 @@ public class ServiceClass {
         if (!task.isEmpty())
             return task.charAt(task.length() - 1) != 'x';
         else
-            return false;
+            return true;
     }
     public static boolean CheckIfXandYNotBefore(String task)
     {
         if (!task.isEmpty())
             return task.charAt(task.length() - 1) != 'x' && task.charAt(task.length() - 1) != 'y';
         else
-            return false;
+            return true;
     }
     private static final int COEFFICIENT_MIN=-5;
     private static final int COEFFICIENT_MAX=5-COEFFICIENT_MIN;

@@ -127,13 +127,15 @@
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="86dp"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                android:textColorHint="#656565">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/inputX"
                     android:layout_width="99dp"
                     android:layout_height="wrap_content"
                     android:background="#FFFFFF"
+                    android:textColor="#000000"
                     android:hint="@string/x"
                     android:textColorHint="#656565"
                     android:textSize="34sp" />
@@ -148,13 +150,15 @@
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="73dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1">
+                android:layout_weight="1"
+                android:textColorHint="#656565">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/inputY"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="#FFFFFF"
+                    android:textColor="#000000"
                     android:hint="@string/y"
                     android:textColorHint="#656565"
                     android:textSize="34sp" />
@@ -167,13 +171,15 @@
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="95dp"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                android:textColorHint="#656565">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/inputZ"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="#FFFFFF"
+                    android:textColor="#000000"
                     android:hint="@string/z"
                     android:textColorHint="#656565"
                     android:textSize="34sp" />

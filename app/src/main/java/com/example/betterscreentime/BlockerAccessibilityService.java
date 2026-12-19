@@ -170,7 +170,16 @@ public class BlockerAccessibilityService extends AccessibilityService {
                 && eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             return;
         }
-
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && event.getPackageName() != null) {
+            String rawPkg = event.getPackageName().toString().trim();
+            String lower = rawPkg.toLowerCase();
+            // The shade and the keyboard don't mean the user left or entered an app
+            if (!lower.contains("systemui") && !lower.contains("inputmethod")) {
+                lastForegroundPkg = rawPkg;
+                trackEmergency(rawPkg);
+            }
+        }
 
         // 1) Resolve package from event or from root window if needed
         CharSequence pkgCs = event.getPackageName();
@@ -235,10 +244,6 @@ public class BlockerAccessibilityService extends AccessibilityService {
                 OverlayState.setShown(true);
             }
             return;
-        }
-        if (!pkg.toLowerCase().contains("systemui")) {
-            lastForegroundPkg = pkg;
-            trackEmergency(pkg);
         }
 
         // Emergency session running for this app: let it through
@@ -411,7 +416,7 @@ public class BlockerAccessibilityService extends AccessibilityService {
         if (sessionPkg == null) return;
         // Woke up early (e.g. budget clock was paused meanwhile): just reschedule
         if (EmergencyManager.getSessionLeftMs(this) > 0
-                && EmergencyManager.getRemainingMs(this) > 0) {
+                && EmergencyManager.getRemainingMs(this, sessionPkg) > 0) {
             rescheduleEmergency();
             return;
         }
@@ -429,14 +434,16 @@ public class BlockerAccessibilityService extends AccessibilityService {
     }
     private void rescheduleEmergency() {
         mainHandler.removeCallbacks(emergencyExpiry);
-        if (EmergencyManager.getSessionPkg(this) == null) return;
-        long delay = EmergencyManager.getSessionLeftMs(this);          // real-time clock always runs
-        if (EmergencyManager.isRunning(this)) {                        // budget can also run out while in the app
-            delay = Math.min(delay, EmergencyManager.getRemainingMs(this));
+        String sessionPkg = EmergencyManager.getSessionPkg(this);
+        if (sessionPkg == null) return;
+        long delay = EmergencyManager.getSessionLeftMs(this);
+        if (EmergencyManager.isRunning(this)) {
+            delay = Math.min(delay, EmergencyManager.getRemainingMs(this, sessionPkg));
         }
         mainHandler.postDelayed(emergencyExpiry, Math.max(delay, 0L));
     }
     private void trackEmergency(String pkg) {
+        Log.i(TAG, "trackEmergency: pkg=" + pkg + ", session=" + EmergencyManager.getSessionPkg(this));
         String sessionPkg = EmergencyManager.getSessionPkg(this);
         if (sessionPkg == null) return;
         if (sessionPkg.equals(pkg)) EmergencyManager.resume(this);

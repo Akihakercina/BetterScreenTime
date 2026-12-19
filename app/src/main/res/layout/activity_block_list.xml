@@ -82,6 +82,7 @@
                     android:layout_width="99dp"
                     android:layout_height="wrap_content"
                     android:background="#FFFFFF"
+                    android:textColor="#000000"
                     android:hint="@string/x"
                     android:textColorHint="#656565"
                     android:textSize="34sp" />
@@ -104,6 +105,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="#FFFFFF"
+                    android:textColor="#000000"
                     android:hint="@string/y"
                     android:textColorHint="#656565"
                     android:textSize="34sp" />
@@ -124,6 +126,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="#FFFFFF"
+                    android:textColor="#000000"
                     android:hint="@string/z"
                     android:textColorHint="#656565"
                     android:textSize="34sp" />
