@@ -115,15 +115,30 @@
 
         <Button
             android:id="@+id/submitButton"
-            android:layout_width="wrap_content"
+            android:layout_width="140dp"
             android:layout_height="wrap_content"
             android:text="@string/submit" />
 
         <Button
             android:id="@+id/giveUpButton"
-            android:layout_width="wrap_content"
+            android:layout_width="139dp"
             android:layout_height="wrap_content"
             android:text="@string/give_up" />
+
+        <Button
+            android:id="@+id/emergency5"
+            android:layout_width="140dp"
+            android:layout_height="wrap_content"
+            android:text="@string/emergency5" />
+
+        <TextView
+            android:id="@+id/timeLeftText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:textColor="#FFCC00"
+            android:textSize="14sp" />
 
         <Space
             android:layout_width="match_parent"

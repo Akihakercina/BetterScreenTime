@@ -38,6 +38,8 @@ public class OverlayActivity extends AppCompatActivity {
     private TextView taskLabel;
     private Button submitButton;
     private Button giveUpButton;
+    private Button emergency5;
+    private TextView timeLeftText;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -79,7 +81,9 @@ public class OverlayActivity extends AppCompatActivity {
         feedbackText = findViewById(R.id.feedbackText);
         submitButton = findViewById(R.id.submitButton);
         giveUpButton = findViewById(R.id.giveUpButton);
+        emergency5 = findViewById(R.id.emergency5);
         taskLabel = findViewById(R.id.taskLabel2);
+        timeLeftText=findViewById(R.id.timeLeftText);
 
         if (submitButton == null || inputX == null || inputY == null || inputZ == null || questionText == null) {
             Log.e(TAG, "One or more views are null — check activity_overlay.xml ids");
@@ -87,6 +91,12 @@ public class OverlayActivity extends AppCompatActivity {
 
         submitButton.setOnClickListener(v -> checkAnswer());
         giveUpButton.setOnClickListener(v -> giveUp());
+        emergency5.setOnClickListener(v-> emergency5());
+        if ("com.android.settings".equals(targetPkg)) {
+            // Never offer a bypass for the protected accessibility page
+            emergency5.setVisibility(View.GONE);
+            timeLeftText.setVisibility(View.GONE);
+        }
 
         // Consume touches on root and call performClick for accessibility
         View root = findViewById(R.id.overlay_root);
@@ -152,6 +162,28 @@ public class OverlayActivity extends AppCompatActivity {
             uiHandler.removeCallbacks(bringBackRunnable);
             uiHandler.postDelayed(bringBackRunnable, 150);
         }
+    }
+    private void emergency5() {
+        long grant = EmergencyManager.start(this, targetPkg);
+        if (grant <= 0) {
+            updateEmergencyUi();   // nothing left today
+            return;
+        }
+        Log.i(TAG, "Emergency access granted for " + targetPkg + ": " + grant + "ms");
+
+        answeredCorrectly = true;                      // authorizes finish() and stops the bring-back logic
+        uiHandler.removeCallbacks(bringBackRunnable);
+        OverlayState.setShown(false);
+        BlockerAccessibilityService.scheduleEmergencyExpiry(grant);
+        launchTargetAndFinish();
+    }
+
+    private void updateEmergencyUi() {
+        if (emergency5 == null || timeLeftText == null) return;
+        if (emergency5.getVisibility() != View.VISIBLE) return;
+        long left = EmergencyManager.getRemainingMs(this);
+        timeLeftText.setText(EmergencyManager.format(left));
+        emergency5.setEnabled(left > 0);
     }
 
     private void giveUp() {
@@ -337,9 +369,8 @@ public class OverlayActivity extends AppCompatActivity {
                 Log.w(TAG, "startLockTask failed", e);
             }
         }
+        updateEmergencyUi();
     }
-
-
 
     private int expectedX = 0;
     private int expectedY = 0;
@@ -347,106 +378,20 @@ public class OverlayActivity extends AppCompatActivity {
     private int taskIndex=0;
     public static int TOTAL_TASKS;
     private String task;
+
     @SuppressLint("NewApi")
     private void generateMathQuestion() {
-        task="";
         if (TOTAL_TASKS==1)
             taskLabel.setVisibility(View.GONE);
         taskLabel.setText(taskIndex + 1 + "/" + TOTAL_TASKS);
         int x,y,z;
-        int x1,x2,x3;
-        int y1,y2,y3;
-        int z1,z2,z3;
-        x=(int)(Math.random()*10)-5;
-        y=(int)(Math.random()*10)-5;
-        z=(int)(Math.random()*10)-5;
+        x=(int)(Math.random()*ServiceClass.VARIABLE_MAX)+ServiceClass.VARIABLE_MIN;
+        y=(int)(Math.random()*ServiceClass.VARIABLE_MAX)+ServiceClass.VARIABLE_MIN;
+        z=(int)(Math.random()*ServiceClass.VARIABLE_MAX)+ServiceClass.VARIABLE_MIN;
         expectedX=x;
         expectedY=y;
         expectedZ=z;
-        x1=(int)(Math.random()*10)-5;
-        if (x1==1) task+="x";
-        else if (x1==-1) task+="-x";
-        else if (x1*x !=0) task+=x1+"x";
-        y1=(int)(Math.random()*10)-5;
-        if (y1==1) {
-            if (x * x1 == 0) task += "y";
-            else task += "+y";
-        }
-        else if (y1==-1) task+="-y";
-        else if (y1>0) {
-            if (x * x1 == 0) task += y1 + "y";
-            else task += "+" + y1 + "y";
-        }
-        else if (y1<0) task+=y1+"y";
-        z1=(int)(Math.random()*10)-5;
-        if (z1==1) {
-            if (x1 * x == 0 && y * y1 == 0) task += "z";
-            else task += "+z";
-        }
-        else if (z1==-1) task+="-z";
-        else if (z1>0) {
-            if (x1 * x == 0 && y * y1 == 0) task += z1 + "z";
-            else task += "+" + z1 + "z";
-        }
-        else if (z1<0) task+=z1+"z";
-        int rez1=x1*x+y1*y+z1*z;
-        task+="="+rez1+"\n";
-        x2=(int)(Math.random()*10)-5;
-        if (x2==1) task+="x";
-        else if (x2==-1) task+="-x";
-        else if (x2*x !=0)  task+=x2+"x";
-        y2=(int)(Math.random()*10)-5;
-        if (y2==1) {
-            if (x * x2 == 0) task += "y";
-            else task += "+y";
-        }
-        else if (y2==-1) task+="-y";
-        else if (y2>0) {
-            if (x2 * x == 0) task += y2 + "y";
-            else task += "+" + y2 + "y";
-        }
-        else if (y2<0) task+=y2+"y";
-        z2=(int)(Math.random()*10)-5;
-        if (z2==1) {
-            if (x2 * x == 0 && y * y2 == 0) task += "z";
-            else task += "+z";
-        }
-        else if (z2==-1) task+="-z";
-        else if (z2>0) {
-            if (x2 * x == 0 && y * y2 == 0) task += z2 + "z";
-            else task += "+" + z2 + "z";
-        }
-        else if (z2<0) task+=z2+"z";
-        int rez2=x2*x+y2*y+z2*z;
-        task+="="+rez2+"\n";
-        x3=(int)(Math.random()*10)-5;
-        if (x3==1) task+="x";
-        else if (x3==-1) task+="-x";
-        else if (x3*x !=0)task+=x3+"x";
-        y3=(int)(Math.random()*10)-5;
-        if (y3==1) {
-            if (x * x3 == 0) task += "y";
-            else task += "+y";
-        }
-        else if (y3==-1) task+="-y";
-        else if (y3>0) {
-            if (x3 * x == 0) task += y3 + "y";
-            else task += "+" + y3 + "y";
-        }
-        else if (y3<0) task+=y3+"y";
-        z3=(int)(Math.random()*10)-5;
-        if (z3==1) {
-            if (x3 * x == 0 && y * y3 == 0) task += "z";
-            else task += "+z";
-        }
-        else if (z3==-1) task+="-z";
-        else if (z3>0) {
-            if (x3 * x == 0 && y * y3 == 0) task += z3 + "z";
-            else task += "+" + z3 + "z";
-        }
-        else if (z3<0) task+=z3+"z";
-        int rez3=x3*x+y3*y+z3*z;
-        task+="="+rez3+"\n";
+        task=ServiceClass.GenerateSystem(x,y,z);
         if (questionText != null) questionText.setText(task);
         if (feedbackText != null) feedbackText.setText("");
         if (inputX != null) inputX.setText("");

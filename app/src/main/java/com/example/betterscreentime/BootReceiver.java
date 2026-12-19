@@ -24,7 +24,6 @@ public class BootReceiver extends BroadcastReceiver {
         } else {
             context.startService(monitorIntent);
         }
-
         if (VpnService.prepare(context) == null) {
             Intent vpnIntent = new Intent(context, BlockVpnService.class);
             context.startService(vpnIntent);
@@ -32,5 +31,6 @@ public class BootReceiver extends BroadcastReceiver {
         } else {
             Log.i(TAG, "VPN consent not yet granted — skipping auto-start, will prompt on next app open");
         }
+        BlockVpnService.ensureStarted(context);
     }
 }

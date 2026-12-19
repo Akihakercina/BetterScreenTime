@@ -2,15 +2,21 @@ package com.example.betterscreentime;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.KeyguardManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+
+import androidx.core.content.ContextCompat;
 
 import java.time.LocalTime;
 import java.util.Collections;
@@ -58,8 +64,21 @@ public class BlockerAccessibilityService extends AccessibilityService {
         return enabledServices.toLowerCase().contains(expected.toLowerCase());
     }
     @Override
+    public void onDestroy() {
+        try { unregisterReceiver(screenReceiver); } catch (Exception ignored) {}
+        instance = null;
+        super.onDestroy();
+    }
+    @Override
     public void onServiceConnected() {
         super.onServiceConnected();
+        BlockVpnService.ensureStarted(this);
+        instance=this;
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_USER_PRESENT);
+        ContextCompat.registerReceiver(this, screenReceiver, f, ContextCompat.RECEIVER_NOT_EXPORTED);
         AccessibilityServiceInfo info = new AccessibilityServiceInfo();
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
@@ -97,9 +116,15 @@ public class BlockerAccessibilityService extends AccessibilityService {
             Log.e(TAG, "PROTECT: failed to start OverlayActivity", e);
         }
     }
+    private long lastVpnCheck = 0L;
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
+        long nowMs = System.currentTimeMillis();
+        if (nowMs - lastVpnCheck > 30_000L) {
+            lastVpnCheck = nowMs;
+            BlockVpnService.ensureStarted(this);
+        }
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             String evPkg = event.getPackageName() == null ? "" : event.getPackageName().toString();
             String cls = event.getClassName() == null ? "" : event.getClassName().toString().toLowerCase();
@@ -211,7 +236,15 @@ public class BlockerAccessibilityService extends AccessibilityService {
             }
             return;
         }
+        if (!pkg.toLowerCase().contains("systemui")) {
+            lastForegroundPkg = pkg;
+            trackEmergency(pkg);
+        }
 
+        // Emergency session running for this app: let it through
+        if (EmergencyManager.isActive(this, pkg)) {
+            return;
+        }
         // 4) If overlay is already shown, skip unless it appears to be stuck
         long currentTime = System.currentTimeMillis();
         if (OverlayState.isShown()) {
@@ -350,5 +383,70 @@ public class BlockerAccessibilityService extends AccessibilityService {
             }
         }
     }
+    private static BlockerAccessibilityService instance;
+    private String lastForegroundPkg = null;
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String action = intent.getAction();
+            String sessionPkg = EmergencyManager.getSessionPkg(BlockerAccessibilityService.this);
+            if (sessionPkg == null || action == null) return;
 
+            if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                EmergencyManager.pause(BlockerAccessibilityService.this);   // budget stops, 60 s clock keeps going
+            } else {
+                // SCREEN_ON / USER_PRESENT: resume only if unlocked and the session app is still in front
+                KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+                boolean locked = km != null && km.isKeyguardLocked();
+                if (!locked && sessionPkg.equals(lastForegroundPkg)) {
+                    EmergencyManager.resume(BlockerAccessibilityService.this);
+                }
+            }
+            rescheduleEmergency();
+        }
+    };
+
+    private final Runnable emergencyExpiry = () -> {
+        String sessionPkg = EmergencyManager.getSessionPkg(this);
+        if (sessionPkg == null) return;
+        // Woke up early (e.g. budget clock was paused meanwhile): just reschedule
+        if (EmergencyManager.getSessionLeftMs(this) > 0
+                && EmergencyManager.getRemainingMs(this) > 0) {
+            rescheduleEmergency();
+            return;
+        }
+        EmergencyManager.endSession(this);
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        boolean screenOn = pm != null && pm.isInteractive();
+        if (screenOn && sessionPkg.equals(lastForegroundPkg)) {
+            Log.i(TAG, "Emergency session over — showing overlay for " + sessionPkg);
+            launchOverlayFor(sessionPkg);
+        }
+    };
+
+    public static void scheduleEmergencyExpiry(long ignored) {
+        if (instance != null) instance.rescheduleEmergency();
+    }
+    private void rescheduleEmergency() {
+        mainHandler.removeCallbacks(emergencyExpiry);
+        if (EmergencyManager.getSessionPkg(this) == null) return;
+        long delay = EmergencyManager.getSessionLeftMs(this);          // real-time clock always runs
+        if (EmergencyManager.isRunning(this)) {                        // budget can also run out while in the app
+            delay = Math.min(delay, EmergencyManager.getRemainingMs(this));
+        }
+        mainHandler.postDelayed(emergencyExpiry, Math.max(delay, 0L));
+    }
+    private void trackEmergency(String pkg) {
+        String sessionPkg = EmergencyManager.getSessionPkg(this);
+        if (sessionPkg == null) return;
+        if (sessionPkg.equals(pkg)) EmergencyManager.resume(this);
+        else EmergencyManager.pause(this);
+        rescheduleEmergency();
+    }
+    @Override
+    public boolean onUnbind(Intent intent) {
+        Log.w(TAG, "SERVICE UNBOUND at " + System.currentTimeMillis());
+        instance = null;
+        return super.onUnbind(intent);
+    }
 }

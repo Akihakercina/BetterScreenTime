@@ -13,15 +13,24 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.time.LocalTime;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 public class BlockVpnService extends VpnService {
     private static final String TAG = "DomainBlockVpnService";
+    // google.com, www.google.com, google.rs, www.google.co.uk, www.google.com.au ...
+    private static final Pattern GOOGLE_SEARCH_DOMAIN =
+            Pattern.compile("^(www\\.)?google\\.(com?\\.)?[a-z]{2,3}$");
+    private static final String SAFE_SEARCH_HOST = "forcesafesearch.google.com";
+    private static final byte[] SAFE_SEARCH_FALLBACK_IP = {(byte) 216, (byte) 239, 38, 120};
+    private volatile byte[] safeSearchIp = null;
+    private volatile long safeSearchIpFetchedAt = 0L;
 
     // ---- Developer-defined blocklist. Add/remove domains here. ----
     // Blocking a domain also blocks all of its subdomains (see isBlocked()).
@@ -114,6 +123,7 @@ public class BlockVpnService extends VpnService {
         if (running) {
             return START_STICKY; // already running, nothing to do
         }
+        isRunning = true;
         try {
             establishVpn();
             running = true;
@@ -136,7 +146,8 @@ public class BlockVpnService extends VpnService {
             "com.miui.globalbrowser",         // Mi Browser (some regions/older MIUI)
             "com.android.browser",            // AOSP/legacy default browser
             "com.microsoft.emmx",             // Edge
-            "com.duckduckgo.mobile.android"
+            "com.duckduckgo.mobile.android",
+            "com.google.android.googlequicksearchbox"
     };
     private void establishVpn() {
         Builder builder = new Builder();
@@ -161,7 +172,20 @@ public class BlockVpnService extends VpnService {
                     "VpnService.Builder.establish() returned null — was user consent granted?");
         }
     }
-
+    public static volatile boolean isRunning = false;
+    public static void ensureStarted(Context c) {
+        if (isRunning) return;
+        try {
+            if (VpnService.prepare(c) == null) {          // consent was already granted
+                c.startService(new Intent(c, BlockVpnService.class));
+                Log.i(TAG, "ensureStarted: VPN start requested");
+            } else {
+                Log.w(TAG, "ensureStarted: consent missing, needs the user to open the app");
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "ensureStarted failed", e);
+        }
+    }
     private void runLoop() {
         try (FileInputStream in = new FileInputStream(vpnInterface.getFileDescriptor());
              FileOutputStream out = new FileOutputStream(vpnInterface.getFileDescriptor())) {
@@ -223,9 +247,14 @@ public class BlockVpnService extends VpnService {
         if (isBlocked(queriedDomain)) {
             Log.i(TAG, "BLOCKED: " + queriedDomain);
             dnsResponse = buildNxDomainResponse(dnsQuery);
+        } else if (isGoogleSearchDomain(queriedDomain)) {
+            Log.i(TAG, "SAFESEARCH enforced for: " + queriedDomain);
+            dnsResponse = buildSafeSearchResponse(dnsQuery);
+            if (dnsResponse == null) dnsResponse = forwardToUpstreamDns(dnsQuery);
+            if (dnsResponse == null) return;
         } else {
             dnsResponse = forwardToUpstreamDns(dnsQuery);
-            if (dnsResponse == null) return; // upstream failed — silently drop, client will retry/timeout
+            if (dnsResponse == null) return;
         }
 
         // Swap src/dst since we're replying: our fake DNS server (was dst) becomes
@@ -388,9 +417,73 @@ public class BlockVpnService extends VpnService {
         }
         return (int) (~sum & 0xFFFF);
     }
+    private boolean isGoogleSearchDomain(String domain) {
+        return GOOGLE_SEARCH_DOMAIN.matcher(domain.toLowerCase()).matches();
+    }
+
+    private byte[] getSafeSearchIp() {
+        long now = System.currentTimeMillis();
+        if (safeSearchIp == null || now - safeSearchIpFetchedAt > 3_600_000L) {
+            safeSearchIpFetchedAt = now; // also on failure, so a broken lookup isn't retried per query
+            try {
+                for (InetAddress a : InetAddress.getAllByName(SAFE_SEARCH_HOST)) {
+                    if (a instanceof Inet4Address) {
+                        safeSearchIp = a.getAddress();
+                        break;
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Could not resolve " + SAFE_SEARCH_HOST, e);
+            }
+            if (safeSearchIp == null) safeSearchIp = SAFE_SEARCH_FALLBACK_IP;
+        }
+        return safeSearchIp;
+    }
+
+    /** Offset just after the question section (QNAME + QTYPE + QCLASS), or -1 if malformed. */
+    private int questionEnd(byte[] dns) {
+        int pos = 12;
+        while (pos < dns.length && dns[pos] != 0) pos += (dns[pos] & 0xFF) + 1;
+        pos += 1 + 4;
+        return pos <= dns.length ? pos : -1;
+    }
+
+    /**
+     * A query  -> answer with the SafeSearch IP.
+     * Any other type (AAAA, HTTPS...) -> empty NOERROR, so clients fall back to the A record.
+     */
+    private byte[] buildSafeSearchResponse(byte[] query) {
+        int qEnd = questionEnd(query);
+        if (qEnd < 0) return null;
+        int qtype = ((query[qEnd - 4] & 0xFF) << 8) | (query[qEnd - 3] & 0xFF);
+        boolean answer = (qtype == 1);
+
+        ByteBuffer buf = ByteBuffer.allocate(qEnd + (answer ? 16 : 0)).order(ByteOrder.BIG_ENDIAN);
+        buf.put(query[0]); buf.put(query[1]);                       // transaction ID
+        int opcode = ((query[2] & 0xFF) >> 3) & 0x0F;
+        int rd = query[2] & 0x01;
+        buf.put((byte) (0x80 | (opcode << 3) | rd));                // QR=1
+        buf.put((byte) 0x80);                                       // RA=1, RCODE=0
+        buf.putShort((short) 1);                                    // QDCOUNT
+        buf.putShort((short) (answer ? 1 : 0));                     // ANCOUNT
+        buf.putShort((short) 0);                                    // NSCOUNT
+        buf.putShort((short) 0);                                    // ARCOUNT
+        buf.put(query, 12, qEnd - 12);                              // question only (drops EDNS)
+
+        if (answer) {
+            buf.putShort((short) 0xC00C);                           // name = pointer to the question
+            buf.putShort((short) 1);                                // TYPE A
+            buf.putShort((short) 1);                                // CLASS IN
+            buf.putInt(60);                                         // TTL
+            buf.putShort((short) 4);                                // RDLENGTH
+            buf.put(getSafeSearchIp());
+        }
+        return buf.array();
+    }
 
     @Override
     public void onDestroy() {
+        isRunning = false;
         running = false;
         try {
             if (vpnInterface != null) vpnInterface.close();

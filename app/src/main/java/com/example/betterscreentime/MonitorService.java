@@ -35,6 +35,7 @@ public class MonitorService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        BlockVpnService.ensureStarted(this);
         createNotificationChannelIfNeeded();
         Log.i(TAG, "MonitorService onCreate");
     }
@@ -44,6 +45,7 @@ public class MonitorService extends Service {
         Log.i(TAG, "MonitorService onStartCommand");
 
         updateForegroundNotification();
+        BlockVpnService.ensureStarted(this);
 
         adminCheckHandler.removeCallbacks(adminCheckRunnable);
         adminCheckHandler.postDelayed(adminCheckRunnable, INITIAL_CHECK_DELAY_MS);
